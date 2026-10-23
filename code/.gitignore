@@ -1,0 +1,15 @@
+mccomp
+tests/*/output.ll
+tests/addition/add
+tests/cosine/cosine
+tests/factorial/fact
+tests/fibonacci/fib
+tests/palindrome/palindrome
+tests/pi/pi
+tests/recurse/recurse
+tests/rfact/rfact
+tests/unary/unary
+tests/void/void
+tests/while/while
+code/mccomp
+code/output.ll
