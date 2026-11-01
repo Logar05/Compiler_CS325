@@ -134,7 +134,7 @@ const std::string TOKEN::getIdentifierStr() const {
 const int TOKEN::getIntVal() const {
   if (type != INT_LIT) {
     fprintf(stderr, "%d:%d Error: %s\n", lineNo, columnNo,
-            "getIntVal called on non-INT_LIT token");
+            "getIntVal called on non-INT_LIT token"); 
     exit(2);
   }
   return strtod(lexeme.c_str(), nullptr);
@@ -166,6 +166,8 @@ static TOKEN returnTok(std::string lexVal, int tok_type) {
   return_tok.columnNo = columnNo - lexVal.length() - 1;
   return return_tok;
 }
+
+
 
 // Read file line by line -- or look for \n and if found add 1 to line number
 // and reset column number to 0
@@ -423,6 +425,13 @@ static TOKEN getNextToken() {
 
 static void putBackToken(TOKEN tok) { tok_buffer.push_front(tok); }
 
+//peekToken() function for lookahead in ParseExpr(), LL(2)
+static TOKEN peekToken() {
+  if(tok_buffer.size() == 0) tok_buffer.push_back(gettok());
+  return tok_buffer.front();
+}
+
+
 /// ASTnode - Base class for all AST nodes.
 class ASTnode {
 
@@ -542,14 +551,30 @@ public:
 
 class ExprAST : public ASTnode {
   std::unique_ptr<ASTnode> Node1;
-  char Op;
+  TOKEN Op;
   std::unique_ptr<ASTnode> Node2;
 
 public:
-  ExprAST(std::unique_ptr<ASTnode> node1, char op,
+  ExprAST(std::unique_ptr<ASTnode> node1, TOKEN op,
           std::unique_ptr<ASTnode> node2)
       : Node1(std::move(node1)), Op(op), Node2(std::move(node2)) {}
   const std::string &getType();
+};
+
+class UnaryExprAST : public ASTnode {
+  TOKEN Op;
+  std::unique_ptr<ASTnode> Operated;
+  public :
+  UnaryExprAST(TOKEN op, std::unique_ptr<ASTnode> operated) : Op(op), Operated(std::move(operated)) {}
+};
+
+//helper class for assigning operations, also supports a = b = c ...
+class AssignmentExprAST : public ASTnode {
+  TOKEN ID;
+  std::string name;
+  std::unique_ptr<ASTnode> right;
+  public:
+  AssignmentExprAST(TOKEN ident, std::string name1, std::unique_ptr<ASTnode> desna) : ID(ident), name(name1), right(std::move(desna)) {}  
 };
 
 /// BlockAST - Class for a block with declarations followed by statements
@@ -645,6 +670,249 @@ static std::unique_ptr<ASTnode> ParseExper();
 static std::unique_ptr<ParamAST> ParseParam();
 static std::unique_ptr<VarDeclAST> ParseLocalDecl();
 static std::vector<std::unique_ptr<ASTnode>> ParseStmtListPrime();
+//added the lowest level, parsePrimary for atoms such as variables, function calls, literals ...
+static std::unique_ptr<ASTnode> ParsePrimary(); 
+static std::unique_ptr<ASTnode> ParseIdentTail(TOKEN id); 
+static std::vector<std::unique_ptr<ASTnode>> ParseArgs();
+static std::unique_ptr<ASTnode> ParseIntNumberExpr();
+static std::unique_ptr<ASTnode> ParseFloatNumberExpr();
+static std::unique_ptr<ASTnode> ParseBoolExpr();
+static std::vector<std::unique_ptr<ASTnode>> ParseArgList();
+static std::unique_ptr<ASTnode> ParseUnary();
+static std::unique_ptr<ASTnode> ParseMulExpr();
+static std::unique_ptr<ASTnode> ParseAddExpr(); 
+static std::unique_ptr<ASTnode> ParseRelExpr();
+static std::unique_ptr<ASTnode> ParseEqualityExpr();
+static std::unique_ptr<ASTnode> ParseANDExpr();
+static std::unique_ptr<ASTnode> ParseRvalExpr();
+
+
+static std::unique_ptr<ASTnode> ParsePrimary() {
+  if(CurTok.type == LPAR) {
+    getNextToken();
+    auto exprParsed = ParseExper();
+    if(exprParsed == nullptr) {
+      return nullptr; 
+    }
+    if(CurTok.type != RPAR) {
+      return LogError(CurTok, "Expected ')' after expression");
+    }
+    getNextToken();
+    return exprParsed;
+  }
+  else if(CurTok.type == IDENT) {
+    TOKEN identifierTokenSaved = CurTok;
+    getNextToken();
+    auto ident_tailParsed = ParseIdentTail(identifierTokenSaved);
+    if(ident_tailParsed == nullptr) return nullptr;
+    return ident_tailParsed;
+  }
+  if(CurTok.type == INT_LIT) {
+    auto integerLiteralParsed = ParseIntNumberExpr();
+    if(integerLiteralParsed == nullptr) return nullptr;
+    return integerLiteralParsed;
+  }
+  if(CurTok.type == FLOAT_LIT) {
+    auto floatLiteralParsed = ParseFloatNumberExpr();
+    if(floatLiteralParsed == nullptr) return nullptr;
+    return floatLiteralParsed;
+  }
+  if(CurTok.type == BOOL_LIT) {
+    auto boolLiteralParsed = ParseBoolExpr();
+    if(boolLiteralParsed == nullptr) return nullptr;
+    return boolLiteralParsed;
+  }
+  else {
+    return LogError(CurTok, "Expected expression, literal or identifier");
+  }
+}
+
+//seperate helper function for parsing after identifier
+
+/*  ident_tail ::= "(" args ")"
+              |  epsilon
+  args ::= arg_list
+        |  epsilon
+  arg_list ::= expr arg_list'
+  arg_list' ::= "," expr arg_list'
+             |  epsilon
+*/
+static std::unique_ptr<ASTnode> ParseIdentTail(TOKEN identifierToken) {
+  if(CurTok.type == LPAR) {
+    getNextToken();
+    auto argsParsed = ParseArgs();
+    if(CurTok.type != RPAR) return LogError(CurTok, "expected ')' for function call");
+    getNextToken();
+    return std::make_unique<ArgsAST>(identifierToken.getIdentifierStr(), std::move(argsParsed));
+  }
+  return std::make_unique<VariableASTnode>(identifierToken, identifierToken.getIdentifierStr());
+}
+
+static std::vector<std::unique_ptr<ASTnode>> ParseArgs() {
+  if(CurTok.type == RPAR) {
+    std::vector<std::unique_ptr<ASTnode>> vector;
+    return vector;
+  }
+  auto argumentListParsed = ParseArgList();
+  return argumentListParsed;
+}
+/*
+  arg_list ::= expr arg_list'
+  arg_list' ::= "," expr arg_list'
+             |  epsilon
+*/
+static std::vector<std::unique_ptr<ASTnode>> ParseArgList() {
+  std::vector<std::unique_ptr<ASTnode>> vector;
+  auto experParsed = ParseExper();
+  if(experParsed != nullptr) vector.push_back(std::move(experParsed));
+  while(CurTok.type == COMMA) {
+    getNextToken();
+    experParsed = ParseExper();
+    if(experParsed != nullptr) vector.push_back(std::move(experParsed));
+  }
+
+  return vector;
+}
+
+//unary ::= "-" unary | "!" unary | primary
+
+static std::unique_ptr<ASTnode> ParseUnary() {
+  if(CurTok.type == MINUS || CurTok.type == NOT) {
+    TOKEN op = CurTok;
+    getNextToken();
+    auto unaryParsed = ParseUnary();
+    if(unaryParsed == nullptr) return nullptr;
+    return std::make_unique<UnaryExprAST>(op, std::move(unaryParsed));
+  }
+  else {
+    return ParsePrimary();
+  }
+}
+
+/*
+mul_expr  ::= unary mul_expr'
+mul_expr' ::= "*" unary mul_expr' | "/" unary mul_expr' | "%" unary mul_expr' | ε
+
+*/
+static std::unique_ptr<ASTnode> ParseMulExpr() {
+  auto unaryExprParsed = ParseUnary();
+  if(unaryExprParsed == nullptr) return nullptr;
+  
+  while(CurTok.type == ASTERIX || CurTok.type == DIV || CurTok.type == MOD) {
+    TOKEN op = CurTok;
+    getNextToken();
+    auto unaryTemp = ParseUnary();
+    if(unaryTemp == nullptr) return nullptr;
+    unaryExprParsed = std::make_unique<ExprAST>(std::move(unaryExprParsed), op, std::move(unaryTemp));
+  }
+  
+  return unaryExprParsed;
+}
+
+/*
+  add_expr ::= mul_expr add_expr'
+  add_expr' ::= "+" mul_expr add_expr'
+             |  "-" mul_expr add_expr'
+             |  epsilon
+*/
+static std::unique_ptr<ASTnode> ParseAddExpr() {
+  auto addExprParsed = ParseMulExpr();
+
+  if(addExprParsed == nullptr) return nullptr;
+
+  while(CurTok.type == PLUS || CurTok.type == MINUS) {
+    TOKEN op = CurTok;
+    getNextToken();
+    auto mulExpr2 = ParseMulExpr();
+    if(mulExpr2 == nullptr) return nullptr;
+    addExprParsed = std::make_unique<ExprAST>(std::move(addExprParsed), op, std::move(mulExpr2));
+  }
+
+  return addExprParsed;
+}
+
+
+/*
+rel_expr  ::= add_expr rel_expr'
+rel_expr' ::= "<=" add_expr rel_expr'
+           |  "<"  add_expr rel_expr'
+           |  ">=" add_expr rel_expr'
+           |  ">"  add_expr rel_expr'
+           |  ε
+*/
+static std::unique_ptr<ASTnode> ParseRelExpr() {
+  auto parsedRelExpr = ParseAddExpr();
+  if(parsedRelExpr == nullptr) return nullptr;
+  
+  while(CurTok.type == LE || CurTok.type == LT || CurTok.type == GE || CurTok.type == GT) {
+    TOKEN op = CurTok;
+    getNextToken();
+    auto relExpr2 = ParseAddExpr();
+    if(relExpr2 == nullptr) return nullptr;
+    parsedRelExpr = std::make_unique<ExprAST>(std::move(parsedRelExpr), op, std::move(relExpr2));
+  }
+
+  return parsedRelExpr;
+}
+
+
+/*
+eq_expr  ::= rel_expr eq_expr'
+eq_expr' ::= "==" rel_expr eq_expr'
+          |  "!=" rel_expr eq_expr'
+          |  ε
+*/
+static std::unique_ptr<ASTnode> ParseEqualityExpr() {
+  auto equalityExpr = ParseRelExpr();
+  if(equalityExpr == nullptr) return nullptr;
+
+  while(CurTok.type == EQ || CurTok.type == NE) {
+    TOKEN op = CurTok;
+    getNextToken();
+    auto eqExpr2 = ParseRelExpr();
+    if(eqExpr2 == nullptr) return nullptr;
+    equalityExpr = std::make_unique<ExprAST>(std::move(equalityExpr), op, std::move(eqExpr2));
+  }
+  return equalityExpr;
+}
+
+
+/*
+  and_expr ::= eq_expr and_expr'
+  and_expr' ::= "&&" eq_expr and_expr'
+             |  epsilon
+*/
+static std::unique_ptr<ASTnode> ParseANDExpr() {
+  auto andExpr = ParseEqualityExpr();
+  if(andExpr == nullptr) return nullptr;
+  while(CurTok.type == AND) {
+    TOKEN op = CurTok;
+    getNextToken();
+    auto rightSide = ParseEqualityExpr();
+    andExpr = std::make_unique<ExprAST>(std::move(andExpr), op, std::move(rightSide));
+  }
+  return andExpr;
+}
+
+/*
+rval      ::= and_expr rval'
+rval'     ::= "||" and_expr rval' | ε
+*/
+static std::unique_ptr<ASTnode> ParseRvalExpr() {
+  auto rvalExpr = ParseANDExpr();
+  if(rvalExpr == nullptr) return nullptr;
+  
+  while(CurTok.type == OR) {
+    TOKEN op = CurTok;
+    getNextToken();
+    auto right = ParseANDExpr();
+    rvalExpr = std::make_unique<ExprAST>(std::move(rvalExpr), op, std::move(right));
+  }
+  return rvalExpr;
+}
+
+
+
 
 // element ::= FLOAT_LIT
 static std::unique_ptr<ASTnode> ParseFloatNumberExpr() {
@@ -784,10 +1052,19 @@ static std::vector<std::unique_ptr<ParamAST>> ParseParams() {
 // expr ::= IDENT "=" expr
 //      |  rval
 static std::unique_ptr<ASTnode> ParseExper() {
-  //
-  // TO BE COMPLETED
-  //
-  return nullptr;
+  if(CurTok.type == IDENT) {
+    TOKEN next = peekToken();
+    if(next.type == ASSIGN) {
+      TOKEN savedIdent = CurTok;
+      getNextToken();
+      getNextToken();
+      auto right = ParseExper();
+      auto parsedExpr = std::make_unique<AssignmentExprAST>(savedIdent, savedIdent.getIdentifierStr(), std::move(right));
+      return parsedExpr;
+    }
+  }
+
+  return ParseRvalExpr();
 }
 
 // expr_stmt ::= expr ";"
