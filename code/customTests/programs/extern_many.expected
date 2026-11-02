@@ -1,0 +1,7 @@
+Function Prototype: float h
+Parameter: int a
+Parameter: float b
+Parameter: bool c
+Function Prototype: int k
+Function Prototype: int main
+EXIT 0

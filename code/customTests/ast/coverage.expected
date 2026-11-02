@@ -1,0 +1,52 @@
+Program
+  Function Prototype: void print
+  Global Variable Declaration: int g
+  Global Variable Declaration: float h
+  Function Declaration
+    Function Prototype: bool flag
+      Parameter: int a
+      Parameter: float b
+    Block
+      Variable Declaration: bool c
+      Empty Statement
+      Assignment: c
+        Un Operator: !
+          BoolLiteral: true
+      Assignment: a
+        Assignment: b
+          Bin Operator: -
+            Un Operator: -
+              Variable: a
+            Un Operator: -
+              IntLiteral: 1
+      While
+        Bin Operator: <
+          Variable: a
+          IntLiteral: 10
+        Assignment: a
+          Bin Operator: +
+            Variable: a
+            IntLiteral: 1
+      While
+        Variable: c
+        Empty Statement
+      If
+        Variable: a
+        Block
+          Return
+            BoolLiteral: false
+      Assignment: h
+        FloatLiteral: 2.500000
+      Function Call: print
+      Return
+        Bin Operator: ||
+          Variable: a
+          Bin Operator: &&
+            Variable: c
+            Bin Operator: ==
+              FloatLiteral: 0.100000
+              Variable: h
+  Function Declaration
+    Function Prototype: void v
+    Block
+      Return

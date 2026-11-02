@@ -431,6 +431,10 @@ static TOKEN peekToken() {
   return tok_buffer.front();
 }
 
+//Helper function for AST printout, used for indenting for cleaner output
+static std::string indentString(int depth) { 
+  return std::string(depth * 2, ' '); 
+}
 
 /// ASTnode - Base class for all AST nodes.
 class ASTnode {
@@ -438,7 +442,7 @@ class ASTnode {
 public:
   virtual ~ASTnode() {}
   virtual Value *codegen() { return nullptr; };
-  virtual std::string to_string() const { return ""; };
+  virtual std::string to_string(int depth) const { return ""; };
 };
 
 /// IntASTnode - Class for integer literals like 1, 2, 10,
@@ -450,6 +454,9 @@ class IntASTnode : public ASTnode {
 public:
   IntASTnode(TOKEN tok, int val) : Val(val), Tok(tok) {}
   const std::string &getType() const { return Tok.lexeme; }
+  std::string to_string(int depth) const override {
+    return indentString(depth) + "IntLiteral: " + std::to_string(Val) + "\n";
+  }
 };
 
 /// BoolASTnode - Class for boolean literals true and false,
@@ -460,6 +467,11 @@ class BoolASTnode : public ASTnode {
 public:
   BoolASTnode(TOKEN tok, bool B) : Bool(B), Tok(tok) {}
   const std::string &getType() const { return Tok.lexeme; }
+  std::string to_string(int depth) const override {
+    std::string out = "false";
+    if(Bool) out = "true";
+    return indentString(depth) + "BoolLiteral: " + out + "\n";
+  }
 };
 
 /// FloatASTnode - Node class for floating point literals like "1.0".
@@ -470,6 +482,9 @@ class FloatASTnode : public ASTnode {
 public:
   FloatASTnode(TOKEN tok, double Val) : Val(Val), Tok(tok) {}
   const std::string &getType() const { return Tok.lexeme; }
+  std::string to_string(int depth) const override {
+    return indentString(depth) + "FloatLiteral: " + std::to_string(Val) + "\n";
+  }
 };
 
 /// VariableASTnode - Class for referencing a variable (i.e. identifier), like
@@ -487,6 +502,9 @@ public:
   const std::string &getName() const { return Name; }
   const std::string &getType() const { return Tok.lexeme; }
   const IDENT_TYPE getVarType() const { return VarType; }
+  std::string to_string(int depth) const override {
+    return indentString(depth) + "Variable: " + Name + "\n"; 
+  }
 };
 
 /// ParamAST - Class for a parameter declaration
@@ -499,11 +517,21 @@ public:
       : Name(name), Type(type) {}
   const std::string &getName() const { return Name; }
   const std::string &getType() const { return Type; }
+  std::string to_string(int depth) const {
+    return indentString(depth) + "Parameter: " + Type + " " + Name + "\n";
+  }
+};
+
+class EmptyStmtAST : public ASTnode {
+  public:
+  EmptyStmtAST() {}
+  std::string to_string(int depth) const override {
+    return indentString(depth) + "Empty Statement\n";
+  }
 };
 
 /// DeclAST - Base class for declarations, variables and functions
 class DeclAST : public ASTnode {
-
 public:
   virtual ~DeclAST() {}
 };
@@ -518,6 +546,9 @@ public:
       : Var(std::move(var)), Type(type) {}
   const std::string &getType() const { return Type; }
   const std::string &getName() const { return Var->getName(); }
+  std::string to_string(int depth) const override {
+    return indentString(depth) + "Variable Declaration: " + Type + " " + Var->getName() + "\n";
+  }
 };
 
 /// GlobVarDeclAST - Class for a Global variable declaration
@@ -530,6 +561,9 @@ public:
       : Var(std::move(var)), Type(type) {}
   const std::string &getType() const { return Type; }
   const std::string &getName() const { return Var->getName(); }
+  std::string to_string(int depth) const override {
+    return indentString(depth) + "Global Variable Declaration: " + Type + " " + Var->getName() + "\n";
+  }
 };
 
 /// FunctionPrototypeAST - Class for a function declaration's signature
@@ -547,6 +581,14 @@ public:
   const std::string &getType() const { return Type; }
   int getSize() const { return Params.size(); }
   std::vector<std::unique_ptr<ParamAST>> &getParams() { return Params; }
+
+  std::string to_string(int depth) const {
+    std::string niz = indentString(depth) + "Function Prototype: " + Type + " " + Name + "\n";
+    for (auto &ptr : Params) {
+      niz = niz + ptr->to_string(depth + 1); // indent every parameter by one for readability 
+    }
+    return niz;
+  }
 };
 
 class ExprAST : public ASTnode {
@@ -559,6 +601,11 @@ public:
           std::unique_ptr<ASTnode> node2)
       : Node1(std::move(node1)), Op(op), Node2(std::move(node2)) {}
   const std::string &getType();
+
+  //to_string in for expressions is in order of OPERATOR, LEFT, RIGHT (prefix notation)
+  std::string to_string(int depth) const override {
+    return indentString(depth) + "Bin Operator: " + Op.lexeme + "\n" + Node1->to_string(depth + 1) + Node2->to_string(depth + 1);
+  }
 };
 
 class UnaryExprAST : public ASTnode {
@@ -566,6 +613,10 @@ class UnaryExprAST : public ASTnode {
   std::unique_ptr<ASTnode> Operated;
   public :
   UnaryExprAST(TOKEN op, std::unique_ptr<ASTnode> operated) : Op(op), Operated(std::move(operated)) {}
+  std::string to_string(int depth) const override {
+    return indentString(depth) + "Un Operator: " + Op.lexeme + "\n" + Operated->to_string(depth + 1);
+
+  }
 };
 
 //helper class for assigning operations, also supports a = b = c ...
@@ -575,6 +626,9 @@ class AssignmentExprAST : public ASTnode {
   std::unique_ptr<ASTnode> right;
   public:
   AssignmentExprAST(TOKEN ident, std::string name1, std::unique_ptr<ASTnode> desna) : ID(ident), name(name1), right(std::move(desna)) {}  
+  std::string to_string(int depth) const override {
+    return indentString(depth) + "Assignment: " + name + "\n" + right->to_string(depth + 1);
+  }
 };
 
 /// BlockAST - Class for a block with declarations followed by statements
@@ -586,6 +640,17 @@ public:
   BlockAST(std::vector<std::unique_ptr<VarDeclAST>> localDecls,
            std::vector<std::unique_ptr<ASTnode>> stmts)
       : LocalDecls(std::move(localDecls)), Stmts(std::move(stmts)) {}
+  
+  std::string to_string(int depth) const override {
+    std::string niz = indentString(depth) + "Block\n";
+    for(auto &ptr1 : LocalDecls) {
+      niz = niz + ptr1->to_string(depth + 1);
+    }
+    for(auto &ptr2 : Stmts) {
+      niz = niz + ptr2->to_string(depth + 1);
+    }
+    return niz;
+  }
 };
 
 /// FunctionDeclAST - This class represents a function definition itself.
@@ -597,6 +662,10 @@ public:
   FunctionDeclAST(std::unique_ptr<FunctionPrototypeAST> Proto,
                   std::unique_ptr<ASTnode> Block)
       : Proto(std::move(Proto)), Block(std::move(Block)) {}
+  
+  std::string to_string(int depth) const override {
+    return indentString(depth) + "Function Declaration\n" + Proto->to_string(depth + 1) + Block->to_string(depth + 1);
+  }
 };
 
 /// IfExprAST - Expression class for if/then/else.
@@ -607,7 +676,14 @@ public:
   IfExprAST(std::unique_ptr<ASTnode> Cond, std::unique_ptr<ASTnode> Then,
             std::unique_ptr<ASTnode> Else)
       : Cond(std::move(Cond)), Then(std::move(Then)), Else(std::move(Else)) {}
-
+  std::string to_string(int depth) const override {
+    std::string niz = indentString(depth) + "If\n" + Cond->to_string(depth + 1) + Then->to_string(depth + 1);
+    if(Else != nullptr) {
+      niz = niz + indentString(depth + 1) + "Else\n"; 
+      niz = niz + Else->to_string(depth + 2);
+    }
+    return niz;
+  }
 };
 
 /// WhileExprAST - Expression class for while.
@@ -617,7 +693,10 @@ class WhileExprAST : public ASTnode {
 public:
   WhileExprAST(std::unique_ptr<ASTnode> cond, std::unique_ptr<ASTnode> body)
       : Cond(std::move(cond)), Body(std::move(body)) {}
-
+  std::string to_string(int depth) const override {
+    std::string niz = indentString(depth) + "While\n" + Cond->to_string(depth + 1) + Body->to_string(depth + 1);
+    return niz;
+  }
 };
 
 /// ReturnAST - Class for a return value
@@ -626,7 +705,13 @@ class ReturnAST : public ASTnode {
 
 public:
   ReturnAST(std::unique_ptr<ASTnode> value) : Val(std::move(value)) {}
-
+  std::string to_string(int depth) const override {
+    std::string niz = indentString(depth) + "Return\n";
+    if(Val != nullptr) { //Value can be nullptr, for example return ;
+      niz = niz + Val->to_string(depth + 1);
+    }
+    return niz;
+  }
 };
 
 /// ArgsAST - Class for a function argumetn in a function call
@@ -637,8 +722,47 @@ class ArgsAST : public ASTnode {
 public:
   ArgsAST(const std::string &Callee, std::vector<std::unique_ptr<ASTnode>> list)
       : Callee(Callee), ArgsList(std::move(list)) {}
+  std::string to_string(int depth) const override {
+    std::string niz = indentString(depth) + "Function Call: " + Callee + "\n";
+    for(auto &ptr : ArgsList) {
+      niz = niz + ptr->to_string(depth + 1);
+    } 
+    return niz;
+  }
 
 };
+
+// [AI-generated: Claude] ProgramAST - root of the AST, holds all extern
+// declarations followed by all top-level variable/function declarations
+// (program ::= extern_list decl_list | decl_list)
+class ProgramAST : public ASTnode {
+  std::vector<std::unique_ptr<FunctionPrototypeAST>> Externs;
+  std::vector<std::unique_ptr<ASTnode>> Decls;
+
+public:
+  ProgramAST(std::vector<std::unique_ptr<FunctionPrototypeAST>> externs,
+             std::vector<std::unique_ptr<ASTnode>> decls)
+      : Externs(std::move(externs)), Decls(std::move(decls)) {}
+  std::vector<std::unique_ptr<FunctionPrototypeAST>> &getExterns() { return Externs; }
+  std::vector<std::unique_ptr<ASTnode>> &getDecls() { return Decls; }
+
+  std::string to_string(int depth) const override {
+    std::string niz = indentString(depth) + "Program\n";
+    for (auto &ptr : Externs) {
+      niz = niz + ptr->to_string(depth + 1);
+    }
+    for (auto &ptr : Decls) {
+      niz = niz + ptr->to_string(depth + 1);
+    }
+    return niz;
+  }
+};
+
+// [AI-generated: Claude] operator<< from spec 1.3, adapted to to_string(depth)
+llvm::raw_ostream &operator<<(llvm::raw_ostream &os, const ASTnode &ast) {
+  os << ast.to_string(0);
+  return os;
+}
 
 /// LogError* - These are little helper function for error handling.
 std::unique_ptr<ASTnode> LogError(TOKEN tok, const char *Str) {
@@ -658,6 +782,12 @@ std::unique_ptr<ASTnode> LogError(const char *Str) {
   exit(2);
   return nullptr;
 }
+
+
+
+// top-level AST, filled by the parser, used by the AST printer and codegen
+static std::vector<std::unique_ptr<FunctionPrototypeAST>> ExternDecls;
+static std::vector<std::unique_ptr<ASTnode>> TopLevelDecls;
 
 //===----------------------------------------------------------------------===//
 // Recursive Descent - Function call for each production
@@ -686,6 +816,36 @@ static std::unique_ptr<ASTnode> ParseEqualityExpr();
 static std::unique_ptr<ASTnode> ParseANDExpr();
 static std::unique_ptr<ASTnode> ParseRvalExpr();
 
+
+//function prototypes for first, follow sets and vartypes
+static bool isVarType(int t);
+static bool isFirstExpr(int t);
+static bool isFirstStmt(int t);
+static bool isFollowStmt(int t);
+
+
+//helper functions for often needed set belonging checks
+static bool isVarType(int t) {
+  if(t == INT_TOK || t == FLOAT_TOK || t == BOOL_TOK) return true;
+  return false;
+}
+
+static bool isFirstExpr(int t) {
+  if(t == MINUS || t == NOT || t == LPAR || t == IDENT || t == INT_LIT || t == FLOAT_LIT || t == BOOL_LIT) return true;
+  return false;
+}
+
+//FIRST(STMT) = FIRST(EXPR) + {; { if while return}
+static bool isFirstStmt(int t) {
+  if(isFirstExpr(t) || t == SC || t == LBRA || t == IF || t == WHILE || t == RETURN) return true;
+  return false;
+}
+
+//FOLLOW(STMT) = FIRST(STMT) + { } }
+static bool isFollowStmt(int t) {
+  if(isFirstStmt(t) || t == RBRA) return true;
+  return false;
+}
 
 static std::unique_ptr<ASTnode> ParsePrimary() {
   if(CurTok.type == LPAR) {
@@ -945,7 +1105,7 @@ static std::vector<std::unique_ptr<ParamAST>> ParseParamListPrime() {
 
     auto param = ParseParam();
     if (param) {
-      printf("found param in param_list_prime: %s\n", param->getName().c_str());
+      //printf("found param in param_list_prime: %s\n", param->getName().c_str());
       param_list.push_back(std::move(param));
       auto param_list_prime = ParseParamListPrime();
       for (unsigned i = 0; i < param_list_prime.size(); i++) {
@@ -965,14 +1125,20 @@ static std::vector<std::unique_ptr<ParamAST>> ParseParamListPrime() {
 // param ::= var_type IDENT
 static std::unique_ptr<ParamAST> ParseParam() {
 
-  std::string Type = CurTok.lexeme; // keep track of the type of the param
-  getNextToken();                   // eat the type token
-  std::unique_ptr<ParamAST> P;
-
-  if (CurTok.type == IDENT) { // parameter declaration
-    std::string Name = CurTok.getIdentifierStr();
-    getNextToken(); // eat "IDENT"
+  if(CurTok.type != INT_TOK && CurTok.type != FLOAT_TOK && CurTok.type != BOOL_TOK) {
+    LogError(CurTok, "Expected 'int' or 'float' or 'bool' for declaration of the parameter");
+    return nullptr;
   }
+  std::string Type = CurTok.lexeme;
+  getNextToken();
+  if(CurTok.type != IDENT) {
+    LogError(CurTok, "Expected IDENTIFIER after type");
+    return nullptr;
+  }
+  std::string Name = CurTok.getIdentifierStr();
+  getNextToken();
+
+  auto P = std::make_unique<ParamAST>(Name, Type);
 
   return P;
 }
@@ -1073,7 +1239,7 @@ static std::unique_ptr<ASTnode> ParseExperStmt() {
 
   if (CurTok.type == SC) { // empty statement
     getNextToken();        // eat ;
-    return nullptr;
+    return std::make_unique<EmptyStmtAST>();
   } else {
     auto expr = ParseExper();
     if (expr) {
@@ -1094,7 +1260,7 @@ static std::unique_ptr<ASTnode> ParseExperStmt() {
 static std::unique_ptr<ASTnode> ParseElseStmt() {
 
   if (CurTok.type == ELSE) { // FIRST(else_stmt)
-    // expand by else_stmt  ::= "else" "{" stmt "}"
+    // expand by else_stmt  ::= "else" block
     getNextToken(); // eat "else"
 
     if (!(CurTok.type == LBRA)) {
@@ -1105,21 +1271,14 @@ static std::unique_ptr<ASTnode> ParseElseStmt() {
     if (!Else)
       return nullptr;
     return Else;
-  } else if (CurTok.type == NOT || CurTok.type == MINUS ||
-             CurTok.type == PLUS || CurTok.type == LPAR ||
-             CurTok.type == IDENT || CurTok.type == INT_LIT ||
-             CurTok.type == BOOL_LIT || CurTok.type == FLOAT_LIT ||
-             CurTok.type == SC || CurTok.type == LBRA || CurTok.type == WHILE ||
-             CurTok.type == IF || CurTok.type == ELSE ||
-             CurTok.type == RETURN ||
-             CurTok.type == RBRA) { // FOLLOW(else_stmt)
+  } else if (isFollowStmt(CurTok.type)) { // FOLLOW(else_stmt)
     // expand by else_stmt  ::= ε
     // return an empty statement
     return nullptr;
   } else
-    LogError(CurTok, "expected 'else' or one of \
-    '!', '-', '+', '(' , IDENT , INT_LIT, BOOL_LIT, FLOAT_LIT, ';', \
-    '{', 'while', 'if', 'else', ε, 'return', '}' ");
+    LogError(CurTok, "expected one of \
+    '!', '-', '(' , IDENT , INT_LIT, BOOL_LIT, FLOAT_LIT, ';', \
+    '{', 'while', 'if', 'return', '}' ");
 
   return nullptr;
 }
@@ -1163,11 +1322,7 @@ static std::unique_ptr<ASTnode> ParseReturnStmt() {
     getNextToken(); // eat the ;
     // return a null value
     return std::make_unique<ReturnAST>(std::move(nullptr));
-  } else if (CurTok.type == NOT || CurTok.type == MINUS ||
-             CurTok.type == PLUS || CurTok.type == LPAR ||
-             CurTok.type == IDENT || CurTok.type == BOOL_LIT ||
-             CurTok.type == INT_LIT ||
-             CurTok.type == FLOAT_LIT) { // FIRST(expr)
+  } else if (isFirstExpr(CurTok.type)) { // FIRST(expr)
     auto val = ParseExper();
     if (!val)
       return nullptr;
@@ -1213,36 +1368,33 @@ static std::unique_ptr<ASTnode> ParseWhileStmt() {
 //      |  return_stmt
 static std::unique_ptr<ASTnode> ParseStmt() {
 
-  if (CurTok.type == NOT || CurTok.type == MINUS || CurTok.type == PLUS ||
-      CurTok.type == LPAR || CurTok.type == IDENT || CurTok.type == BOOL_LIT ||
-      CurTok.type == INT_LIT || CurTok.type == FLOAT_LIT ||
-      CurTok.type == SC) { // FIRST(expr_stmt)
+  if (isFirstExpr(CurTok.type) || CurTok.type == SC) { // FIRST(expr_stmt)
     // expand by stmt ::= expr_stmt
     auto expr_stmt = ParseExperStmt();
-    fprintf(stderr, "Parsed an expression statement\n");
+    // fprintf(stderr, "Parsed an expression statement\n");
     return expr_stmt;
   } else if (CurTok.type == LBRA) { // FIRST(block)
     auto block_stmt = ParseBlock();
     if (block_stmt) {
-      fprintf(stderr, "Parsed a block\n");
+      // fprintf(stderr, "Parsed a block\n");
       return block_stmt;
     }
   } else if (CurTok.type == IF) { // FIRST(if_stmt)
     auto if_stmt = ParseIfStmt();
     if (if_stmt) {
-      fprintf(stderr, "Parsed an if statment\n");
+      // fprintf(stderr, "Parsed an if statment\n");
       return if_stmt;
     }
   } else if (CurTok.type == WHILE) { // FIRST(while_stmt)
     auto while_stmt = ParseWhileStmt();
     if (while_stmt) {
-      fprintf(stderr, "Parsed a while statment\n");
+      // fprintf(stderr, "Parsed a while statment\n");
       return while_stmt;
     }
   } else if (CurTok.type == RETURN) { // FIRST(return_stmt)
     auto return_stmt = ParseReturnStmt();
     if (return_stmt) {
-      fprintf(stderr, "Parsed a return statment\n");
+      // fprintf(stderr, "Parsed a return statment\n");
       return return_stmt;
     }
   }
@@ -1251,34 +1403,21 @@ static std::unique_ptr<ASTnode> ParseStmt() {
   //  do nothing
   //}
   else { // syntax error
-    return LogError(CurTok, "expected BLA BLA\n");
+    return LogError(CurTok, "expected statement\n");
   }
   return nullptr;
 }
 
 // stmt_list ::= stmt stmt_list_prime
 static std::vector<std::unique_ptr<ASTnode>> ParseStmtList() {
-  std::vector<std::unique_ptr<ASTnode>> stmt_list; // vector of statements
-  auto stmt = ParseStmt();
-  if (stmt) {
-    stmt_list.push_back(std::move(stmt));
-  }
-  auto stmt_list_prime = ParseStmtListPrime();
-  for (unsigned i = 0; i < stmt_list_prime.size(); i++) {
-    stmt_list.push_back(std::move(stmt_list_prime.at(i)));
-  }
-  return stmt_list;
+  return ParseStmtListPrime();
 }
 
 // stmt_list_prime ::= stmt stmt_list_prime
 //                  |  ε
 static std::vector<std::unique_ptr<ASTnode>> ParseStmtListPrime() {
   std::vector<std::unique_ptr<ASTnode>> stmt_list; // vector of statements
-  if (CurTok.type == NOT || CurTok.type == MINUS || CurTok.type == PLUS ||
-      CurTok.type == LPAR || CurTok.type == IDENT || CurTok.type == BOOL_LIT ||
-      CurTok.type == INT_LIT || CurTok.type == FLOAT_LIT || CurTok.type == SC ||
-      CurTok.type == LBRA || CurTok.type == WHILE || CurTok.type == IF ||
-      CurTok.type == ELSE || CurTok.type == RETURN) { // FIRST(stmt)
+  if (isFirstStmt(CurTok.type)) { // FIRST(stmt)
     // expand by stmt_list ::= stmt stmt_list_prime
     auto stmt = ParseStmt();
     if (stmt) {
@@ -1293,6 +1432,7 @@ static std::vector<std::unique_ptr<ASTnode>> ParseStmtListPrime() {
     // expand by stmt_list_prime ::= ε
     // do nothing
   }
+  else LogError(CurTok, "Expected statement list");
   return stmt_list; // note stmt_list can be empty as we can have empty blocks,
                     // etc.
 }
@@ -1303,8 +1443,7 @@ static std::vector<std::unique_ptr<VarDeclAST>> ParseLocalDeclsPrime() {
   std::vector<std::unique_ptr<VarDeclAST>>
       local_decls_prime; // vector of local decls
 
-  if (CurTok.type == INT_TOK || CurTok.type == FLOAT_TOK ||
-      CurTok.type == BOOL_TOK) { // FIRST(local_decl)
+  if (isVarType(CurTok.type)) { // FIRST(local_decl)
     auto local_decl = ParseLocalDecl();
     if (local_decl) {
       local_decls_prime.push_back(std::move(local_decl));
@@ -1313,18 +1452,13 @@ static std::vector<std::unique_ptr<VarDeclAST>> ParseLocalDeclsPrime() {
     for (unsigned i = 0; i < prime.size(); i++) {
       local_decls_prime.push_back(std::move(prime.at(i)));
     }
-  } else if (CurTok.type == MINUS || CurTok.type == NOT ||
-             CurTok.type == LPAR || CurTok.type == IDENT ||
-             CurTok.type == INT_LIT || CurTok.type == FLOAT_LIT ||
-             CurTok.type == BOOL_LIT || CurTok.type == SC ||
-             CurTok.type == LBRA || CurTok.type == IF || CurTok.type == WHILE ||
-             CurTok.type == RETURN) { // FOLLOW(local_decls_prime)
+  } else if (isFollowStmt(CurTok.type)) { // FOLLOW(local_decls_prime)
     // expand by local_decls_prime ::=  ε
     // do nothing;
   } else {
     LogError(
         CurTok,
-        "expected '-', '!', ('' , IDENT , STRING_LIT , INT_LIT , FLOAT_LIT, \
+        "expected '-', '!', ('' , IDENT , INT_LIT , FLOAT_LIT, \
       BOOL_LIT, ';', '{', 'if', 'while', 'return' after local variable declaration\n");
   }
 
@@ -1341,8 +1475,7 @@ static std::unique_ptr<VarDeclAST> ParseLocalDecl() {
   std::string Name = "";
   std::unique_ptr<VarDeclAST> local_decl;
 
-  if (CurTok.type == INT_TOK || CurTok.type == FLOAT_TOK ||
-      CurTok.type == BOOL_TOK) { // FIRST(var_type)
+  if (isVarType(CurTok.type)) { // FIRST(var_type)
     PrevTok = CurTok;
     getNextToken(); // eat 'int' or 'float or 'bool'
     if (CurTok.type == IDENT) {
@@ -1357,7 +1490,7 @@ static std::unique_ptr<VarDeclAST> ParseLocalDecl() {
         return nullptr;
       }
       getNextToken(); // eat ';'
-      fprintf(stderr, "Parsed a local variable declaration\n");
+      // fprintf(stderr, "Parsed a local variable declaration\n");
     } else {
       LogError(CurTok, "expected identifier' in local variable declaration");
       return nullptr;
@@ -1370,8 +1503,7 @@ static std::unique_ptr<VarDeclAST> ParseLocalDecl() {
 static std::vector<std::unique_ptr<VarDeclAST>> ParseLocalDecls() {
   std::vector<std::unique_ptr<VarDeclAST>> local_decls; // vector of local decls
 
-  if (CurTok.type == INT_TOK || CurTok.type == FLOAT_TOK ||
-      CurTok.type == BOOL_TOK) { // FIRST(local_decl)
+  if (isVarType(CurTok.type)) { // FIRST(local_decl)
 
     auto local_decl = ParseLocalDecl();
     if (local_decl) {
@@ -1382,17 +1514,12 @@ static std::vector<std::unique_ptr<VarDeclAST>> ParseLocalDecls() {
       local_decls.push_back(std::move(local_decls_prime.at(i)));
     }
 
-  } else if (CurTok.type == MINUS || CurTok.type == NOT ||
-             CurTok.type == LPAR || CurTok.type == IDENT ||
-             CurTok.type == INT_LIT || CurTok.type == RETURN ||
-             CurTok.type == FLOAT_LIT || CurTok.type == BOOL_LIT ||
-             CurTok.type == COMMA || CurTok.type == LBRA || CurTok.type == IF ||
-             CurTok.type == WHILE) { // FOLLOW(local_decls)
+  } else if (isFollowStmt(CurTok.type)) { // FOLLOW(local_decls)
                                      // do nothing
   } else {
     LogError(
         CurTok,
-        "expected '-', '!', '(' , IDENT , STRING_LIT , INT_LIT , FLOAT_LIT, \
+        "expected '-', '!', '(' , IDENT , INT_LIT , FLOAT_LIT, \
         BOOL_LIT, ';', '{', 'if', 'while', 'return'");
   }
 
@@ -1408,9 +1535,9 @@ static std::unique_ptr<ASTnode> ParseBlock() {
   getNextToken(); // eat '{'
 
   local_decls = ParseLocalDecls();
-  fprintf(stderr, "Parsed a set of local variable declaration\n");
+  // fprintf(stderr, "Parsed a set of local variable declaration\n");
   stmt_list = ParseStmtList();
-  fprintf(stderr, "Parsed a list of statements\n");
+  // fprintf(stderr, "Parsed a list of statements\n");
   if (CurTok.type == RBRA)
     getNextToken(); // eat '}'
   else {            // syntax error
@@ -1434,15 +1561,15 @@ static std::unique_ptr<ASTnode> ParseDecl() {
       CurTok.type == FLOAT_TOK || CurTok.type == BOOL_TOK) {
     getNextToken(); // eat the VOID_TOK, INT_TOK, BOOL_TOK or FLOAT_TOK
 
-    IdName = CurTok.getIdentifierStr(); // save the identifier name
 
     if (CurTok.type == IDENT) {
+      IdName = CurTok.getIdentifierStr();
       auto ident = std::make_unique<VariableASTnode>(CurTok, IdName);
       getNextToken(); // eat the IDENT
       if (CurTok.type ==
           SC) {         // found ';' then this is a global variable declaration.
         getNextToken(); // eat ;
-        fprintf(stderr, "Parsed a variable declaration\n");
+        // fprintf(stderr, "Parsed a variable declaration\n");
 
         if (PrevTok.type != VOID_TOK)
           return std::make_unique<GlobVarDeclAST>(std::move(ident),
@@ -1457,7 +1584,7 @@ static std::unique_ptr<ASTnode> ParseDecl() {
         auto P =
             ParseParams(); // parse the parameters, returns a vector of params
         // if (P.size() == 0) return nullptr;
-        fprintf(stderr, "Parsed parameter list for function\n");
+        // fprintf(stderr, "Parsed parameter list for function\n");
 
         if (CurTok.type != RPAR) // syntax error
           return LogError(CurTok, "expected ')' in function declaration");
@@ -1470,14 +1597,14 @@ static std::unique_ptr<ASTnode> ParseDecl() {
         auto B = ParseBlock(); // parse the function body
         if (!B)
           return nullptr;
-        else
-          fprintf(stderr, "Parsed block of statements in function\n");
+        // else
+          // fprintf(stderr, "Parsed block of statements in function\n");
 
         // now create a Function prototype
         // create a Function body
         // put these to together
         // and return a std::unique_ptr<FunctionDeclAST>
-        fprintf(stderr, "Parsed a function declaration\n");
+        // fprintf(stderr, "Parsed a function declaration\n");
 
         auto Proto = std::make_unique<FunctionPrototypeAST>(
             IdName, PrevTok.lexeme, std::move(P));
@@ -1502,7 +1629,8 @@ static void ParseDeclListPrime() {
       CurTok.type == FLOAT_TOK || CurTok.type == BOOL_TOK) { // FIRST(decl)
 
     if (auto decl = ParseDecl()) {
-      fprintf(stderr, "Parsed a top-level variable or function declaration\n");
+      TopLevelDecls.push_back(std::move(decl));
+      // fprintf(stderr, "Parsed a top-level variable or function declaration\n");
     }
     ParseDeclListPrime();
   } else if (CurTok.type == EOF_TOK) { // FOLLOW(decl_list_prime)
@@ -1517,7 +1645,8 @@ static void ParseDeclListPrime() {
 static void ParseDeclList() {
   auto decl = ParseDecl();
   if (decl) {
-    fprintf(stderr, "Parsed a top-level variable or function declaration\n");
+    TopLevelDecls.push_back(std::move(decl));
+    // fprintf(stderr, "Parsed a top-level variable or function declaration\n");
     ParseDeclListPrime();
   }
 }
@@ -1547,10 +1676,8 @@ static std::unique_ptr<FunctionPrototypeAST> ParseExtern() {
 
           auto P =
               ParseParams(); // parse the parameters, returns a vector of params
-          if (P.size() == 0)
-            return nullptr;
-          else
-            fprintf(stderr, "Parsed parameter list for external function\n");
+          //removed empty check, because extern declarations without parameters, such as f() are also valid
+
 
           if (CurTok.type != RPAR) // syntax error
             return LogErrorP(
@@ -1570,10 +1697,10 @@ static std::unique_ptr<FunctionPrototypeAST> ParseExtern() {
         } else
           return LogErrorP(CurTok,
                            "expected (' in extern function declaration");
-      }
+      } else LogError(CurTok, "expected identifier for extern");
 
     } else
-      LogErrorP(CurTok, "expected 'void', 'int' or 'float' in extern function "
+      LogErrorP(CurTok, "expected 'void', 'int', 'bool' or 'float' in extern function "
                         "declaration\n"); // syntax error
   }
 
@@ -1586,8 +1713,9 @@ static void ParseExternListPrime() {
 
   if (CurTok.type == EXTERN) { // FIRST(extern)
     if (auto Extern = ParseExtern()) {
-      fprintf(stderr,
-              "Parsed a top-level external function declaration -- 2\n");
+      ExternDecls.push_back(std::move(Extern));
+      // fprintf(stderr,
+              // "Parsed a top-level external function declaration -- 2\n");
     }
     ParseExternListPrime();
   } else if (CurTok.type == VOID_TOK || CurTok.type == INT_TOK ||
@@ -1604,7 +1732,8 @@ static void ParseExternListPrime() {
 static void ParseExternList() {
   auto Extern = ParseExtern();
   if (Extern) {
-    fprintf(stderr, "Parsed a top-level external function declaration -- 1\n");
+    ExternDecls.push_back(std::move(Extern));
+    // fprintf(stderr, "Parsed a top-level external function declaration -- 1\n");
     // fprintf(stderr, "Current token: %s \n", CurTok.lexeme.c_str());
     if (CurTok.type == EXTERN)
       ParseExternListPrime();
@@ -1614,10 +1743,10 @@ static void ParseExternList() {
 // program ::= extern_list decl_list
 static void parser() {
   if (CurTok.type == EOF_TOK)
-    return;
+    LogError(CurTok, "Expected a variable or function declaration"); //According to the grammar, an empty file cannot be accepted
   ParseExternList();
   if (CurTok.type == EOF_TOK)
-    return;
+    LogError(CurTok, "Expected a variable or function declaration");
   ParseDeclList();
   if (CurTok.type == EOF_TOK)
     return;
@@ -1659,12 +1788,13 @@ int main(int argc, char **argv) {
 
   // get the first token
   getNextToken();
+  /*
   while (CurTok.type != EOF_TOK) {
     fprintf(stderr, "Token: %s with type %d\n", CurTok.lexeme.c_str(),
             CurTok.type);
     getNextToken();
-  }
-  fprintf(stderr, "Lexer Finished\n");
+  }*/
+  // fprintf(stderr, "Lexer Finished\n");
 
   // Make the module, which holds all the code.
   TheModule = std::make_unique<Module>("mini-c", TheContext);
@@ -1672,8 +1802,14 @@ int main(int argc, char **argv) {
   // Run the parser now.
 
   /* UNCOMMENT : Task 2 - Parser */
-  //  parser();
-  //  fprintf(stderr, "Parsing Finished\n");  
+  parser();
+
+  // [AI-generated: Claude] build the AST root after a successful parse and
+  // print the whole tree to stdout (spec 1.3: llvm::outs() << RootASTnode)
+  auto Root = std::make_unique<ProgramAST>(std::move(ExternDecls),
+                                           std::move(TopLevelDecls));
+  llvm::outs() << *Root;
+  //  fprintf(stderr, "Parsing Finished\n");
 
   printf(
       "********************* FINAL IR (begin) ****************************\n");

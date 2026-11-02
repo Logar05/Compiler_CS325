@@ -1,0 +1,30 @@
+Program
+  Function Prototype: int print_int
+    Parameter: int X
+  Function Declaration
+    Function Prototype: int addition
+      Parameter: int n
+      Parameter: int m
+    Block
+      Variable Declaration: int result
+      Assignment: result
+        Bin Operator: +
+          Variable: n
+          Variable: m
+      If
+        Bin Operator: ==
+          Variable: n
+          IntLiteral: 4
+        Block
+          Function Call: print_int
+            Bin Operator: +
+              Variable: n
+              Variable: m
+        Else
+          Block
+            Function Call: print_int
+              Bin Operator: *
+                Variable: n
+                Variable: m
+      Return
+        Variable: result

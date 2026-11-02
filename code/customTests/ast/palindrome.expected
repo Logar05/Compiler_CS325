@@ -1,0 +1,47 @@
+Program
+  Function Declaration
+    Function Prototype: bool palindrome
+      Parameter: int number
+    Block
+      Variable Declaration: int t
+      Variable Declaration: int rev
+      Variable Declaration: int rmndr
+      Variable Declaration: bool result
+      Assignment: rev
+        IntLiteral: 0
+      Assignment: result
+        BoolLiteral: false
+      Assignment: t
+        Variable: number
+      While
+        Bin Operator: >
+          Variable: number
+          IntLiteral: 0
+        Block
+          Assignment: rmndr
+            Bin Operator: %
+              Variable: number
+              IntLiteral: 10
+          Assignment: rev
+            Bin Operator: +
+              Bin Operator: *
+                Variable: rev
+                IntLiteral: 10
+              Variable: rmndr
+          Assignment: number
+            Bin Operator: /
+              Variable: number
+              IntLiteral: 10
+      If
+        Bin Operator: ==
+          Variable: t
+          Variable: rev
+        Block
+          Assignment: result
+            BoolLiteral: true
+        Else
+          Block
+            Assignment: result
+              BoolLiteral: false
+      Return
+        Variable: result

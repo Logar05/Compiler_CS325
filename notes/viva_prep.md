@@ -59,9 +59,25 @@ Za vsako točko: znaš razložiti brez zapiskov? Odkljukaj, ko si prepričan.
 - [ ] Zakaj `a + b = c`, `f(x) = 3`, `(a) = b` niso prirejanja in kje se javi napaka (izraz se konča pred `=`, klicatelj pričakuje `;`).
 - [ ] Zakaj je `a + + b` napaka (`+` ∉ FIRST(unary)), `a - -b` pa ne.
 - [ ] Kako sem testiral parser izrazov (`customTests/expr`, izpis s polnimi oklepaji, testi prioritete, asociativnosti in napak).
+- [ ] Zakaj pomožne funkcije `isFirstExpr`/`isFirstStmt`/`isFollowStmt`/`isVarType` (ena definicija vsake množice; F_S kliče F_E, F_STMT kliče F_S) in kje se katera uporabi (FIRST za izbiro produkcije, FOLLOW za ε).
+- [ ] Katere napake je imel starter parser (`PLUS`/`ELSE` v FIRST/FOLLOW, `COMMA` in manjkajoč `}` v FOLLOW(local_decls), neprazen `stmt_list`, `ParseParam` brez `ParamAST`, `extern f()` zavrnjen, `getIdentifierStr()` pred preverjanjem) in kateri vhod jih sproži.
+- [ ] Razlika med napako "token odveč v množici" (napaka javljena kasneje) in "token manjka" (veljaven program zavrnjen).
+- [ ] Zakaj `ParseStmtList` lahko kar vrne `ParseStmtListPrime()` (ista produkcija po odpravi leve rekurzije).
+- [ ] Zakaj `EmptyStmtAST` namesto `nullptr` (`nullptr` = napaka; `while (c) ;` je izginil).
+- [ ] Operator vejica v C++ (`a, b` vrne `b`) – napaka v `isVarType`.
+- [ ] Zakaj debug izpisi na `stderr`, ne `stdout`.
 - [ ] Kako parser javi napako in s katero izhodno kodo konča.
 
-## 5. AST in izpis (dopolni)
+## 5. AST in izpis
+
+- [ ] Zakaj `to_string(int depth)` namesto `to_string() const` iz navodil (zamik kot parameter; navodila pravijo "one way"); kako `operator<<` kliče `to_string(0)`.
+- [ ] Pre-order obhod: vozlišče izpiše sebe, nato otroke na `depth + 1`.
+- [ ] Kaj je `ProgramAST` in zakaj koren (en klic za cel AST; kasneje izhodišče za codegen).
+- [ ] Zakaj `nullptr` preverjanja pri `Return` in `If` (Else), drugje pa ne (parser ob napaki konča z `exit(2)`).
+- [ ] Zakaj se je `to_string` v `DeclAST` nikoli ni klical (vsi podrazredi ga prepišejo) in zakaj je `EmptyStmtAST` dedoval prazen niz.
+- [ ] Zakaj AST na stdout, debug/napake na stderr.
+- [ ] Zakaj je prazna datoteka sintaktična napaka (`decl_list` ni nullable).
+- [ ] Kako sem testiral izpis (golden datoteke, ročno preverjene proti izvoru).
 
 ## 6. Codegen, tipi, doseg (dopolni)
 

@@ -1,23 +1,55 @@
 # customTests
 
-Lastni mini testi, ločeni od uradnih v `tests/`.
+Lastni testi, ločeni od uradnih v `tests/`. Vse poženeš (iz kateregakoli
+direktorija) z:
+
+```bash
+./customTests/run_tests.sh              # vse skupine
+./customTests/run_tests.sh stmts ast    # samo izbrane
+```
+
+Skripta poganja `./mccomp` v začasnem direktoriju, zato `output.ll` ne
+nastane v repozitoriju. Na koncu izpiše `ALL CUSTOM TESTS PASSED` ali število
+neuspešnih testov (exit 1).
+
+| skupina | kaj preverja | kako |
+|---|---|---|
+| `expr/` | parser izrazov: prioriteta, asociativnost, unarni, klici, prirejanje, napake | harness (glej spodaj) |
+| `programs/` | `extern`, parametri funkcij | pravi `mccomp`: vrstice `Function Prototype`/`Parameter` iz AST + exit code |
+| `stmts/` | stavki, bloki, lokalne deklaracije, napake na najvišji ravni | pravi `mccomp`: exit code in lokacija napake |
+| `ast/` | celoten izpis AST | pravi `mccomp`: primerjava z golden datoteko |
 
 ## expr/
 
-Testi za celoten parser izrazov (`expr` do `primary`), skupaj 92.
-
 - `<ime>.expr` – en sam izraz (ne cel MiniC program)
-- `<ime>.expected` – pričakovan izpis:
-  - drevo v obliki s polnimi oklepaji: binarni `(L op R)`, unarni `(op X)`,
-    klic `f(a, b)`, spremenljivka/literal kot leksem; oklepaji iz vhoda se
-    ne izpišejo posebej (`(a)` → `a`)
-  - prirejanje kot `(x = rhs)`
-  - ali `EXIT 2: <zadnja vrstica stderr>` za sintaktične napake
-  - ali drevo + `LEFTOVER token '='` za `notlhs_*`: izraz se pravilno konča
-    pred `=` (npr. `a + b = c`), napako javi šele klicatelj
-    (`ParseExperStmt`: "expected ';'")
+- `<ime>.expected` – drevo s polnimi oklepaji: binarni `(L op R)`, unarni
+  `(op X)`, klic `f(a, b)`, prirejanje `(x = rhs)`; ali
+  `EXIT 2: <zadnja vrstica stderr>`; ali drevo + `LEFTOVER token '='` za
+  `notlhs_*` (izraz se pravilno konča pred `=`, napako javi klicatelj)
 
-Trenutno se poganjajo z začasnim harnessom (kopija `mccomp.cpp`, ki kliče
-samo `ParseExper` na vhodu in ima dodan `to_string()` za vozlišča izrazov),
-ker `main()` še ne kliče parserja in AST še nima izpisa. Ko bo izpis AST v
-`mccomp.cpp`, naj se ti testi prestavijo na pravi compiler.
+Izrazi niso celi programi in vsebujejo nedeklarirane spremenljivke, zato jih
+ne poganjamo skozi pravi compiler (v Part 2 bi padli na semantičnih
+preverjanjih). `tools/make_expr_harness.py` naredi kopijo `mccomp.cpp`, ki
+kliče samo `ParseExper()` in izpiše drevo v eni vrstici.
+
+## programs/
+
+- `<ime>.c` – program; `<ime>.expected` – vrstice `Function Prototype: ...` /
+  `Parameter: ...` iz izpisa AST (brez zamikov), nato `EXIT n` in pri napaki
+  zadnja vrstica z `Error`
+
+## stmts/
+
+- `<ime>.c` – program; `<ime>.expected` – `EXIT 0` ali
+  `EXIT 2 @vrstica:stolpec` (preveri se samo lokacija, ne besedilo napake)
+
+## ast/
+
+- `<ime>.src` – pot do vhodnega programa (relativno na `ast/`); uradni testi
+  se ne kopirajo, ampak se nanje sklicuje
+- `<ime>.expected` – stdout do vrstice `FINAL IR (begin)`
+- `coverage.c` – program, ki vsebuje vse vrste vozlišč AST
+
+Golden datoteke so bile ustvarjene iz izpisa compilerja in nato ročno
+preverjene proti izvorni kodi (addition, unary, palindrome, coverage). Ko se
+format izpisa AST namerno spremeni, jih ponovno ustvari in **preglej diff**.

@@ -1,0 +1,57 @@
+Program
+  Function Prototype: float print_float
+    Parameter: float X
+  Function Declaration
+    Function Prototype: float cosine
+      Parameter: float x
+    Block
+      Variable Declaration: float cos
+      Variable Declaration: float n
+      Variable Declaration: float term
+      Variable Declaration: float eps
+      Variable Declaration: float alt
+      Assignment: eps
+        FloatLiteral: 0.000001
+      Assignment: n
+        FloatLiteral: 1.000000
+      Assignment: cos
+        FloatLiteral: 1.000000
+      Assignment: term
+        FloatLiteral: 1.000000
+      Assignment: alt
+        Un Operator: -
+          FloatLiteral: 1.000000
+      While
+        Bin Operator: >
+          Variable: term
+          Variable: eps
+        Block
+          Assignment: term
+            Bin Operator: /
+              Bin Operator: /
+                Bin Operator: *
+                  Bin Operator: *
+                    Variable: term
+                    Variable: x
+                  Variable: x
+                Variable: n
+              Bin Operator: +
+                Variable: n
+                IntLiteral: 1
+          Assignment: cos
+            Bin Operator: +
+              Variable: cos
+              Bin Operator: *
+                Variable: alt
+                Variable: term
+          Assignment: alt
+            Un Operator: -
+              Variable: alt
+          Assignment: n
+            Bin Operator: +
+              Variable: n
+              IntLiteral: 2
+      Function Call: print_float
+        Variable: cos
+      Return
+        Variable: cos

@@ -1,0 +1,60 @@
+Program
+  Function Declaration
+    Function Prototype: float pi
+    Block
+      Variable Declaration: bool flag
+      Variable Declaration: float PI
+      Variable Declaration: int i
+      Assignment: flag
+        BoolLiteral: true
+      Assignment: PI
+        FloatLiteral: 3.000000
+      Assignment: i
+        IntLiteral: 2
+      While
+        Bin Operator: <
+          Variable: i
+          IntLiteral: 100
+        Block
+          If
+            Variable: flag
+            Block
+              Assignment: PI
+                Bin Operator: +
+                  Variable: PI
+                  Bin Operator: /
+                    FloatLiteral: 4.000000
+                    Bin Operator: *
+                      Bin Operator: *
+                        Variable: i
+                        Bin Operator: +
+                          Variable: i
+                          IntLiteral: 1
+                      Bin Operator: +
+                        Variable: i
+                        IntLiteral: 2
+            Else
+              Block
+                Assignment: PI
+                  Bin Operator: -
+                    Variable: PI
+                    Bin Operator: /
+                      FloatLiteral: 4.000000
+                      Bin Operator: *
+                        Bin Operator: *
+                          Variable: i
+                          Bin Operator: +
+                            Variable: i
+                            IntLiteral: 1
+                        Bin Operator: +
+                          Variable: i
+                          IntLiteral: 2
+          Assignment: flag
+            Un Operator: !
+              Variable: flag
+          Assignment: i
+            Bin Operator: +
+              Variable: i
+              IntLiteral: 2
+      Return
+        Variable: PI

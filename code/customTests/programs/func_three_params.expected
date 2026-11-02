@@ -1,0 +1,5 @@
+Function Prototype: float g
+Parameter: float x
+Parameter: bool y
+Parameter: int z
+EXIT 0

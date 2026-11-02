@@ -1,0 +1,61 @@
+Program
+  Function Prototype: int print_int
+    Parameter: int X
+  Function Prototype: float print_float
+    Parameter: float X
+  Function Declaration
+    Function Prototype: float unary
+      Parameter: int n
+      Parameter: float m
+    Block
+      Variable Declaration: float result
+      Variable Declaration: float sum
+      Assignment: sum
+        FloatLiteral: 0.000000
+      Assignment: result
+        Bin Operator: +
+          Variable: n
+          Variable: m
+      Function Call: print_float
+        Variable: result
+      Assignment: sum
+        Bin Operator: +
+          Variable: sum
+          Variable: result
+      Assignment: result
+        Bin Operator: +
+          Variable: n
+          Un Operator: -
+            Variable: m
+      Function Call: print_float
+        Variable: result
+      Assignment: sum
+        Bin Operator: +
+          Variable: sum
+          Variable: result
+      Assignment: result
+        Bin Operator: +
+          Variable: n
+          Un Operator: -
+            Un Operator: -
+              Variable: m
+      Function Call: print_float
+        Variable: result
+      Assignment: sum
+        Bin Operator: +
+          Variable: sum
+          Variable: result
+      Assignment: result
+        Bin Operator: +
+          Un Operator: -
+            Variable: n
+          Un Operator: -
+            Variable: m
+      Function Call: print_float
+        Variable: result
+      Assignment: sum
+        Bin Operator: +
+          Variable: sum
+          Variable: result
+      Return
+        Variable: sum

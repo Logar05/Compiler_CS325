@@ -1,0 +1,58 @@
+Program
+  Function Prototype: int print_int
+    Parameter: int X
+  Function Declaration
+    Function Prototype: int fibonacci
+      Parameter: int n
+    Block
+      Variable Declaration: int first
+      Variable Declaration: int second
+      Variable Declaration: int next
+      Variable Declaration: int c
+      Variable Declaration: int total
+      Function Call: print_int
+        Variable: n
+      Assignment: first
+        IntLiteral: 0
+      Assignment: second
+        IntLiteral: 1
+      Assignment: c
+        IntLiteral: 1
+      Assignment: total
+        IntLiteral: 0
+      While
+        Bin Operator: <
+          Variable: c
+          Variable: n
+        Block
+          If
+            Bin Operator: <=
+              Variable: c
+              IntLiteral: 1
+            Block
+              Assignment: next
+                Variable: c
+            Else
+              Block
+                Assignment: next
+                  Bin Operator: +
+                    Variable: first
+                    Variable: second
+                Assignment: first
+                  Variable: second
+                Assignment: second
+                  Variable: next
+          Function Call: print_int
+            Variable: next
+          Assignment: c
+            Bin Operator: +
+              Variable: c
+              IntLiteral: 1
+          Assignment: total
+            Bin Operator: +
+              Variable: total
+              Variable: next
+      Function Call: print_int
+        Variable: total
+      Return
+        Variable: total

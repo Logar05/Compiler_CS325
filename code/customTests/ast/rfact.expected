@@ -1,0 +1,33 @@
+Program
+  Function Declaration
+    Function Prototype: int multiplyNumbers
+      Parameter: int n
+    Block
+      Variable Declaration: int result
+      Assignment: result
+        IntLiteral: 0
+      If
+        Bin Operator: >=
+          Variable: n
+          IntLiteral: 1
+        Block
+          Assignment: result
+            Bin Operator: *
+              Variable: n
+              Function Call: multiplyNumbers
+                Bin Operator: -
+                  Variable: n
+                  IntLiteral: 1
+        Else
+          Block
+            Assignment: result
+              IntLiteral: 1
+      Return
+        Variable: result
+  Function Declaration
+    Function Prototype: int rfact
+      Parameter: int n
+    Block
+      Return
+        Function Call: multiplyNumbers
+          Variable: n

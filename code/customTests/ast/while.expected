@@ -1,0 +1,29 @@
+Program
+  Function Prototype: int print_int
+    Parameter: int X
+  Global Variable Declaration: int test
+  Global Variable Declaration: float f
+  Global Variable Declaration: bool b
+  Function Declaration
+    Function Prototype: int While
+      Parameter: int n
+    Block
+      Variable Declaration: int result
+      Assignment: test
+        Bin Operator: +
+          IntLiteral: 11
+          IntLiteral: 1
+      Assignment: result
+        IntLiteral: 0
+      Function Call: print_int
+        Variable: test
+      While
+        Bin Operator: <
+          Variable: result
+          IntLiteral: 10
+        Assignment: result
+          Bin Operator: +
+            Variable: result
+            IntLiteral: 1
+      Return
+        Variable: result
