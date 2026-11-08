@@ -452,6 +452,7 @@ class IntASTnode : public ASTnode {
   std::string Name;
 
 public:
+  virtual Value *codegen() override;
   IntASTnode(TOKEN tok, int val) : Val(val), Tok(tok) {}
   const std::string &getType() const { return Tok.lexeme; }
   std::string to_string(int depth) const override {
@@ -466,6 +467,7 @@ class BoolASTnode : public ASTnode {
 
 public:
   BoolASTnode(TOKEN tok, bool B) : Bool(B), Tok(tok) {}
+  virtual Value *codegen() override;
   const std::string &getType() const { return Tok.lexeme; }
   std::string to_string(int depth) const override {
     std::string out = "false";
@@ -481,6 +483,7 @@ class FloatASTnode : public ASTnode {
 
 public:
   FloatASTnode(TOKEN tok, double Val) : Val(Val), Tok(tok) {}
+  virtual Value *codegen() override;
   const std::string &getType() const { return Tok.lexeme; }
   std::string to_string(int depth) const override {
     return indentString(depth) + "FloatLiteral: " + std::to_string(Val) + "\n";
@@ -499,6 +502,7 @@ protected:
 public:
   VariableASTnode(TOKEN tok, const std::string &Name)
       : Tok(tok), Name(Name), VarType(IDENT_TYPE::IDENTIFIER) {}
+  virtual Value *codegen() override;
   const std::string &getName() const { return Name; }
   const std::string &getType() const { return Tok.lexeme; }
   const IDENT_TYPE getVarType() const { return VarType; }
@@ -525,6 +529,7 @@ public:
 class EmptyStmtAST : public ASTnode {
   public:
   EmptyStmtAST() {}
+  virtual Value *codegen() override;
   std::string to_string(int depth) const override {
     return indentString(depth) + "Empty Statement\n";
   }
@@ -533,6 +538,7 @@ class EmptyStmtAST : public ASTnode {
 /// DeclAST - Base class for declarations, variables and functions
 class DeclAST : public ASTnode {
 public:
+  virtual Value *codegen() override;
   virtual ~DeclAST() {}
 };
 
@@ -545,6 +551,7 @@ public:
   VarDeclAST(std::unique_ptr<VariableASTnode> var, const std::string &type)
       : Var(std::move(var)), Type(type) {}
   const std::string &getType() const { return Type; }
+  virtual Value *codegen() override;
   const std::string &getName() const { return Var->getName(); }
   std::string to_string(int depth) const override {
     return indentString(depth) + "Variable Declaration: " + Type + " " + Var->getName() + "\n";
@@ -560,6 +567,7 @@ public:
   GlobVarDeclAST(std::unique_ptr<VariableASTnode> var, const std::string &type)
       : Var(std::move(var)), Type(type) {}
   const std::string &getType() const { return Type; }
+  virtual Value *codegen() override;
   const std::string &getName() const { return Var->getName(); }
   std::string to_string(int depth) const override {
     return indentString(depth) + "Global Variable Declaration: " + Type + " " + Var->getName() + "\n";
@@ -578,6 +586,7 @@ public:
       : Name(name), Type(type), Params(std::move(params)) {}
 
   const std::string &getName() const { return Name; }
+  Function *codegen();
   const std::string &getType() const { return Type; }
   int getSize() const { return Params.size(); }
   std::vector<std::unique_ptr<ParamAST>> &getParams() { return Params; }
@@ -601,7 +610,7 @@ public:
           std::unique_ptr<ASTnode> node2)
       : Node1(std::move(node1)), Op(op), Node2(std::move(node2)) {}
   const std::string &getType();
-
+  virtual Value *codegen() override;
   //to_string in for expressions is in order of OPERATOR, LEFT, RIGHT (prefix notation)
   std::string to_string(int depth) const override {
     return indentString(depth) + "Bin Operator: " + Op.lexeme + "\n" + Node1->to_string(depth + 1) + Node2->to_string(depth + 1);
@@ -612,6 +621,7 @@ class UnaryExprAST : public ASTnode {
   TOKEN Op;
   std::unique_ptr<ASTnode> Operated;
   public :
+  virtual Value *codegen() override;
   UnaryExprAST(TOKEN op, std::unique_ptr<ASTnode> operated) : Op(op), Operated(std::move(operated)) {}
   std::string to_string(int depth) const override {
     return indentString(depth) + "Un Operator: " + Op.lexeme + "\n" + Operated->to_string(depth + 1);
@@ -625,6 +635,7 @@ class AssignmentExprAST : public ASTnode {
   std::string name;
   std::unique_ptr<ASTnode> right;
   public:
+  virtual Value *codegen() override;
   AssignmentExprAST(TOKEN ident, std::string name1, std::unique_ptr<ASTnode> desna) : ID(ident), name(name1), right(std::move(desna)) {}  
   std::string to_string(int depth) const override {
     return indentString(depth) + "Assignment: " + name + "\n" + right->to_string(depth + 1);
@@ -640,7 +651,7 @@ public:
   BlockAST(std::vector<std::unique_ptr<VarDeclAST>> localDecls,
            std::vector<std::unique_ptr<ASTnode>> stmts)
       : LocalDecls(std::move(localDecls)), Stmts(std::move(stmts)) {}
-  
+  virtual Value *codegen() override;
   std::string to_string(int depth) const override {
     std::string niz = indentString(depth) + "Block\n";
     for(auto &ptr1 : LocalDecls) {
@@ -666,6 +677,7 @@ public:
   std::string to_string(int depth) const override {
     return indentString(depth) + "Function Declaration\n" + Proto->to_string(depth + 1) + Block->to_string(depth + 1);
   }
+  virtual Value *codegen() override;
 };
 
 /// IfExprAST - Expression class for if/then/else.
@@ -684,6 +696,7 @@ public:
     }
     return niz;
   }
+  virtual Value *codegen() override;
 };
 
 /// WhileExprAST - Expression class for while.
@@ -697,6 +710,7 @@ public:
     std::string niz = indentString(depth) + "While\n" + Cond->to_string(depth + 1) + Body->to_string(depth + 1);
     return niz;
   }
+  virtual Value *codegen() override;
 };
 
 /// ReturnAST - Class for a return value
@@ -712,6 +726,7 @@ public:
     }
     return niz;
   }
+  virtual Value *codegen() override;
 };
 
 /// ArgsAST - Class for a function argumetn in a function call
@@ -729,7 +744,7 @@ public:
     } 
     return niz;
   }
-
+  virtual Value *codegen() override;
 };
 
 // [AI-generated: Claude] ProgramAST - root of the AST, holds all extern
@@ -756,6 +771,7 @@ public:
     }
     return niz;
   }
+  virtual Value *codegen() override;
 };
 
 // [AI-generated: Claude] operator<< from spec 1.3, adapted to to_string(depth)
@@ -779,6 +795,13 @@ std::unique_ptr<FunctionPrototypeAST> LogErrorP(TOKEN tok, const char *Str) {
 
 std::unique_ptr<ASTnode> LogError(const char *Str) {
   fprintf(stderr, "Error: %s\n", Str);
+  exit(2);
+  return nullptr;
+}
+
+//LogError that returns Value *, for semantic errors
+Value *LogErrorV(TOKEN tok, const char *Str, std::string desc) {
+  fprintf(stderr, "%d:%d Semantic error of type %s: %s\n", tok.lineNo, tok.columnNo, Str, desc.c_str());
   exit(2);
   return nullptr;
 }
@@ -816,6 +839,8 @@ static std::unique_ptr<ASTnode> ParseEqualityExpr();
 static std::unique_ptr<ASTnode> ParseANDExpr();
 static std::unique_ptr<ASTnode> ParseRvalExpr();
 
+
+//
 
 //function prototypes for first, follow sets and vartypes
 static bool isVarType(int t);
@@ -1759,6 +1784,155 @@ static void parser() {
 static LLVMContext TheContext;
 static IRBuilder<> Builder(TheContext);
 static std::unique_ptr<Module> TheModule;
+
+
+
+//Type fetching
+//=================================================================
+//Strings for each type for cleaner readability
+static const std::string stringOfTypeInteger = "int";
+static const std::string stringOfTypeFloat = "float";
+static const std::string stringOfTypeBool = "bool";
+static const std::string stringOfTypeVoid = "void";
+
+//helper function for type getting
+static Type *getLLVMType(std::string stringOfType) {
+  if(stringOfType.compare(stringOfTypeInteger) == 0) return Type::getInt32Ty(TheContext);
+
+  if(stringOfType.compare(stringOfTypeFloat) == 0) return Type::getFloatTy(TheContext);
+
+  if(stringOfType.compare(stringOfTypeBool) == 0) return Type::getInt1Ty(TheContext);
+
+  if(stringOfType.compare(stringOfTypeVoid) == 0) return Type::getVoidTy(TheContext);
+
+  return nullptr;
+
+}
+//===============================================================
+
+
+//Symbol table code
+//===============================================================
+//symbol table struct
+struct SymbolInfo {
+  Value *Storage; //address for symbol (AllocaInst* or GlobalVariable*)
+  Type *Ty; //LLVM type of symbol
+};
+
+//Symbol table stack, using a vector to implement layered scopes structure
+//Scopes.back() is current scope, Scopes[0] are global variables
+static std::vector<std::map<std::string, SymbolInfo>> Scopes;
+
+static void enterScope() {
+  Scopes.push_back({});
+}
+
+static void exitScope() {
+  Scopes.pop_back();
+}
+
+//declaring a variable; success -> true, failure -> false
+static bool declare(std::string name, SymbolInfo info) {
+  int exists = 0;
+  exists = Scopes.back().count(name);
+  if(exists > 0) return false;
+  Scopes.back()[name] = info;
+  return true;
+}
+
+static SymbolInfo *lookup(std::string name) {
+  for(int i = Scopes.size() - 1; i >= 0; i--) {
+    std::map<std::string, SymbolInfo>::iterator it;
+    it = Scopes[i].find(name);
+    if(it != Scopes[i].end()) return &it->second;
+  }
+  return nullptr;
+}
+//==============================================================
+
+//create place for a variable in the entry block of a passed function, irrelevant to the current position of the main Builder
+//This way, we only allocate once per variable in a function
+static AllocaInst *CreateEntryBlockAlloca(Function *TF, const std::string &VariableName, Type *Ty) {
+  IRBuilder<> TempBuilder(&TF->getEntryBlock(), TF->getEntryBlock().begin());
+  return TempBuilder.CreateAlloca(Ty, nullptr, VariableName); //return the reserved memory address for the variable (command)
+}
+
+
+//typeRank - maps each type to an integer value depending on their position on the hierarchy:
+//bool 0 < int 1 < float 2 , void or anything else = -1
+static int typeRank(Type *T) {
+  if(T->isIntegerTy(1)) return 0;
+  if(T->isIntegerTy(32)) return 1;
+  if(T->isFloatingPointTy()) return 2;
+  return -1;
+}
+
+static std::string getTypeName(Type *T) {
+  if(T->isIntegerTy(1)) return "bool";
+  if(T->isIntegerTy(32)) return "integer";
+  if(T->isFloatingPointTy()) return "float";
+  return "invalid type";
+}
+
+//convertTo - convert a value to the target type in cance of widening. For coercive narrowing or an invalid type logs error, hence we pass TOKEN for location
+static Value *convertTo(Value *V, Type *TargetType, TOKEN tok) {
+  Type *originalType = V->getType();
+  if(originalType == TargetType) return V;
+  if(typeRank(originalType) < 0) return LogErrorV(tok,"type", "void value used in expression");
+  if(typeRank(originalType) > typeRank(TargetType)) 
+    return LogErrorV(tok, "type", "Type narrowing from " + getTypeName(originalType) + " to " + getTypeName(TargetType));
+  if(typeRank(originalType) == 0 && typeRank(TargetType) == 1) {
+    return Builder.CreateZExt(V, TargetType, "boolToInteger");
+  }
+  if(typeRank(originalType) == 0 && typeRank(TargetType) == 2) {
+    return Builder.CreateUIToFP(V, TargetType, "boolToFloat");
+  }
+  if(typeRank(originalType) == 1 && typeRank(TargetType) == 2) {
+    return Builder.CreateSIToFP(V, TargetType, "integerToFloat");
+  }
+  return LogErrorV(tok, "type", "Invalid type conversion");
+}
+
+//toBool - used to convert numerical values to boolean values
+static Value *toBool(Value *V, TOKEN tok) {
+  if(V->getType()->isIntegerTy(1)) return V;
+  if(V->getType()->isIntegerTy(32)) {
+    return Builder.CreateICmpNE(V, ConstantInt::get(V->getType(), 0), "toBool"); //V != 0, integer compare not equal command
+  }
+  if(V->getType()->isFloatingPointTy()) {
+    return Builder.CreateFCmpUNE(V, ConstantFP::get(V->getType(), 0.0), "toBool"); //V != 0.0, unordered not equal
+  }
+  return LogErrorV(tok, "type", "invalid type, expected bool / int / float");
+}
+
+//isFunctionBody flag for FunctionDeclAST and BlockAST
+static bool isFunctionBody = false;
+
+
+
+//CODEGEN()
+
+Value *IntASTnode::codegen() { return nullptr; }
+Value *FloatASTnode::codegen() { return nullptr; }
+Value *BoolASTnode::codegen() { return nullptr; }
+Value *VariableASTnode::codegen() { return nullptr; }
+Value *EmptyStmtAST::codegen() { return nullptr; }
+Value *VarDeclAST::codegen() { return nullptr; }
+Value *GlobVarDeclAST::codegen() { return nullptr; }
+Value *ExprAST::codegen() { return nullptr; }
+Value *UnaryExprAST::codegen() { return nullptr; }
+Value *AssignmentExprAST::codegen() { return nullptr; }
+Value *BlockAST::codegen() { return nullptr; }
+Value *FunctionDeclAST::codegen() { return nullptr; }
+Value *IfExprAST::codegen() { return nullptr; }
+Value *WhileExprAST::codegen() { return nullptr; }
+Value *ReturnAST::codegen() { return nullptr; }
+Value *ArgsAST::codegen() { return nullptr; }
+Value *ProgramAST::codegen() { return nullptr; }
+Function *FunctionPrototypeAST::codegen() { return nullptr; }
+
+
+
 
 //===----------------------------------------------------------------------===//
 // AST Printer

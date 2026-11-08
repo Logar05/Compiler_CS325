@@ -39,7 +39,7 @@
               |  epsilon
   return_stmt ::= "return" return_stmt'
   return_stmt' ::= ";"
-                |  expr ";"
+                |  expr ";" 
   # operators in order of increasing precedence
   expr ::= IDENT "=" expr
         |  rval
