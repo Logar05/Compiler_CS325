@@ -503,6 +503,7 @@ public:
   VariableASTnode(TOKEN tok, const std::string &Name)
       : Tok(tok), Name(Name), VarType(IDENT_TYPE::IDENTIFIER) {}
   virtual Value *codegen() override;
+  const TOKEN &getToken() const { return Tok; }
   const std::string &getName() const { return Name; }
   const std::string &getType() const { return Tok.lexeme; }
   const IDENT_TYPE getVarType() const { return VarType; }
@@ -513,14 +514,16 @@ public:
 
 /// ParamAST - Class for a parameter declaration
 class ParamAST {
+  TOKEN Tok;
   std::string Name;
   std::string Type;
 
 public:
-  ParamAST(const std::string &name, const std::string &type)
-      : Name(name), Type(type) {}
+  ParamAST(TOKEN tok, const std::string &name, const std::string &type)
+      : Tok(tok), Name(name), Type(type) {}
   const std::string &getName() const { return Name; }
   const std::string &getType() const { return Type; }
+  const TOKEN &getToken() const { return Tok; }
   std::string to_string(int depth) const {
     return indentString(depth) + "Parameter: " + Type + " " + Name + "\n";
   }
@@ -538,7 +541,6 @@ class EmptyStmtAST : public ASTnode {
 /// DeclAST - Base class for declarations, variables and functions
 class DeclAST : public ASTnode {
 public:
-  virtual Value *codegen() override;
   virtual ~DeclAST() {}
 };
 
@@ -576,20 +578,23 @@ public:
 
 /// FunctionPrototypeAST - Class for a function declaration's signature
 class FunctionPrototypeAST {
+  TOKEN Tok;
   std::string Name;
   std::string Type;
   std::vector<std::unique_ptr<ParamAST>> Params; // vector of parameters
 
 public:
-  FunctionPrototypeAST(const std::string &name, const std::string &type,
+  FunctionPrototypeAST(TOKEN tok, const std::string &name, const std::string &type,
                        std::vector<std::unique_ptr<ParamAST>> params)
-      : Name(name), Type(type), Params(std::move(params)) {}
+      : Tok(tok), Name(name), Type(type), Params(std::move(params)) {}
 
   const std::string &getName() const { return Name; }
   Function *codegen();
   const std::string &getType() const { return Type; }
   int getSize() const { return Params.size(); }
   std::vector<std::unique_ptr<ParamAST>> &getParams() { return Params; }
+
+  const TOKEN &getToken() const { return Tok; } 
 
   std::string to_string(int depth) const {
     std::string niz = indentString(depth) + "Function Prototype: " + Type + " " + Name + "\n";
@@ -682,12 +687,13 @@ public:
 
 /// IfExprAST - Expression class for if/then/else.
 class IfExprAST : public ASTnode {
+  TOKEN Tok;
   std::unique_ptr<ASTnode> Cond, Then, Else;
 
 public:
-  IfExprAST(std::unique_ptr<ASTnode> Cond, std::unique_ptr<ASTnode> Then,
+  IfExprAST(TOKEN tok, std::unique_ptr<ASTnode> Cond, std::unique_ptr<ASTnode> Then,
             std::unique_ptr<ASTnode> Else)
-      : Cond(std::move(Cond)), Then(std::move(Then)), Else(std::move(Else)) {}
+      : Tok(tok), Cond(std::move(Cond)), Then(std::move(Then)), Else(std::move(Else)) {}
   std::string to_string(int depth) const override {
     std::string niz = indentString(depth) + "If\n" + Cond->to_string(depth + 1) + Then->to_string(depth + 1);
     if(Else != nullptr) {
@@ -701,11 +707,12 @@ public:
 
 /// WhileExprAST - Expression class for while.
 class WhileExprAST : public ASTnode {
+  TOKEN Tok;
   std::unique_ptr<ASTnode> Cond, Body;
 
 public:
-  WhileExprAST(std::unique_ptr<ASTnode> cond, std::unique_ptr<ASTnode> body)
-      : Cond(std::move(cond)), Body(std::move(body)) {}
+  WhileExprAST(TOKEN tok, std::unique_ptr<ASTnode> cond, std::unique_ptr<ASTnode> body)
+      : Tok(tok), Cond(std::move(cond)), Body(std::move(body)) {}
   std::string to_string(int depth) const override {
     std::string niz = indentString(depth) + "While\n" + Cond->to_string(depth + 1) + Body->to_string(depth + 1);
     return niz;
@@ -715,10 +722,11 @@ public:
 
 /// ReturnAST - Class for a return value
 class ReturnAST : public ASTnode {
+  TOKEN Tok;
   std::unique_ptr<ASTnode> Val;
 
 public:
-  ReturnAST(std::unique_ptr<ASTnode> value) : Val(std::move(value)) {}
+  ReturnAST(TOKEN tok, std::unique_ptr<ASTnode> value) : Tok(tok), Val(std::move(value)) {}
   std::string to_string(int depth) const override {
     std::string niz = indentString(depth) + "Return\n";
     if(Val != nullptr) { //Value can be nullptr, for example return ;
@@ -731,12 +739,13 @@ public:
 
 /// ArgsAST - Class for a function argumetn in a function call
 class ArgsAST : public ASTnode {
+  TOKEN Tok;
   std::string Callee;
   std::vector<std::unique_ptr<ASTnode>> ArgsList;
 
 public:
-  ArgsAST(const std::string &Callee, std::vector<std::unique_ptr<ASTnode>> list)
-      : Callee(Callee), ArgsList(std::move(list)) {}
+  ArgsAST(TOKEN tok, const std::string &Callee, std::vector<std::unique_ptr<ASTnode>> list)
+      : Tok(tok), Callee(Callee), ArgsList(std::move(list)) {}
   std::string to_string(int depth) const override {
     std::string niz = indentString(depth) + "Function Call: " + Callee + "\n";
     for(auto &ptr : ArgsList) {
@@ -928,7 +937,7 @@ static std::unique_ptr<ASTnode> ParseIdentTail(TOKEN identifierToken) {
     auto argsParsed = ParseArgs();
     if(CurTok.type != RPAR) return LogError(CurTok, "expected ')' for function call");
     getNextToken();
-    return std::make_unique<ArgsAST>(identifierToken.getIdentifierStr(), std::move(argsParsed));
+    return std::make_unique<ArgsAST>(identifierToken, identifierToken.getIdentifierStr(), std::move(argsParsed));
   }
   return std::make_unique<VariableASTnode>(identifierToken, identifierToken.getIdentifierStr());
 }
@@ -1161,9 +1170,10 @@ static std::unique_ptr<ParamAST> ParseParam() {
     return nullptr;
   }
   std::string Name = CurTok.getIdentifierStr();
+  TOKEN paramToken = CurTok;
   getNextToken();
 
-  auto P = std::make_unique<ParamAST>(Name, Type);
+  auto P = std::make_unique<ParamAST>(paramToken, Name, Type);
 
   return P;
 }
@@ -1310,6 +1320,7 @@ static std::unique_ptr<ASTnode> ParseElseStmt() {
 
 // if_stmt ::= "if" "(" expr ")" block else_stmt
 static std::unique_ptr<ASTnode> ParseIfStmt() {
+  TOKEN ifToken = CurTok;
   getNextToken(); // eat the if.
   if (CurTok.type == LPAR) {
     getNextToken(); // eat (
@@ -1330,7 +1341,7 @@ static std::unique_ptr<ASTnode> ParseIfStmt() {
       return nullptr;
     auto Else = ParseElseStmt();
 
-    return std::make_unique<IfExprAST>(std::move(Cond), std::move(Then),
+    return std::make_unique<IfExprAST>(ifToken, std::move(Cond), std::move(Then),
                                        std::move(Else));
 
   } else
@@ -1342,11 +1353,12 @@ static std::unique_ptr<ASTnode> ParseIfStmt() {
 // return_stmt ::= "return" ";"
 //             |  "return" expr ";"
 static std::unique_ptr<ASTnode> ParseReturnStmt() {
+  TOKEN ReturnToken = CurTok;
   getNextToken(); // eat the return
   if (CurTok.type == SC) {
     getNextToken(); // eat the ;
     // return a null value
-    return std::make_unique<ReturnAST>(std::move(nullptr));
+    return std::make_unique<ReturnAST>(ReturnToken, std::move(nullptr));
   } else if (isFirstExpr(CurTok.type)) { // FIRST(expr)
     auto val = ParseExper();
     if (!val)
@@ -1354,7 +1366,7 @@ static std::unique_ptr<ASTnode> ParseReturnStmt() {
 
     if (CurTok.type == SC) {
       getNextToken(); // eat the ;
-      return std::make_unique<ReturnAST>(std::move(val));
+      return std::make_unique<ReturnAST>(ReturnToken, std::move(val));
     } else
       return LogError(CurTok, "expected ';'");
   } else
@@ -1365,7 +1377,7 @@ static std::unique_ptr<ASTnode> ParseReturnStmt() {
 
 // while_stmt ::= "while" "(" expr ")" stmt
 static std::unique_ptr<ASTnode> ParseWhileStmt() {
-
+  TOKEN whileTok = CurTok;
   getNextToken(); // eat the while.
   if (CurTok.type == LPAR) {
     getNextToken(); // eat (
@@ -1381,7 +1393,7 @@ static std::unique_ptr<ASTnode> ParseWhileStmt() {
     if (!Body)
       return nullptr;
 
-    return std::make_unique<WhileExprAST>(std::move(Cond), std::move(Body));
+    return std::make_unique<WhileExprAST>(whileTok, std::move(Cond), std::move(Body));
   } else
     return LogError(CurTok, "expected (");
 }
@@ -1588,6 +1600,7 @@ static std::unique_ptr<ASTnode> ParseDecl() {
 
 
     if (CurTok.type == IDENT) {
+      TOKEN idTok = CurTok;
       IdName = CurTok.getIdentifierStr();
       auto ident = std::make_unique<VariableASTnode>(CurTok, IdName);
       getNextToken(); // eat the IDENT
@@ -1631,7 +1644,7 @@ static std::unique_ptr<ASTnode> ParseDecl() {
         // and return a std::unique_ptr<FunctionDeclAST>
         // fprintf(stderr, "Parsed a function declaration\n");
 
-        auto Proto = std::make_unique<FunctionPrototypeAST>(
+        auto Proto = std::make_unique<FunctionPrototypeAST>(idTok,
             IdName, PrevTok.lexeme, std::move(P));
         return std::make_unique<FunctionDeclAST>(std::move(Proto),
                                                  std::move(B));
@@ -1691,6 +1704,7 @@ static std::unique_ptr<FunctionPrototypeAST> ParseExtern() {
       getNextToken();   // eat the VOID_TOK, INT_TOK, BOOL_TOK or FLOAT_TOK
 
       if (CurTok.type == IDENT) {
+        TOKEN identToken = CurTok;
         IdName = CurTok.getIdentifierStr(); // save the identifier name
         auto ident = std::make_unique<VariableASTnode>(CurTok, IdName);
         getNextToken(); // eat the IDENT
@@ -1712,7 +1726,7 @@ static std::unique_ptr<FunctionPrototypeAST> ParseExtern() {
 
           if (CurTok.type == SC) {
             getNextToken(); // eat ";"
-            auto Proto = std::make_unique<FunctionPrototypeAST>(
+            auto Proto = std::make_unique<FunctionPrototypeAST>(identToken,
                 IdName, PrevTok.lexeme, std::move(P));
             return Proto;
           } else
@@ -1878,6 +1892,7 @@ static std::string getTypeName(Type *T) {
 static Value *convertTo(Value *V, Type *TargetType, TOKEN tok) {
   Type *originalType = V->getType();
   if(originalType == TargetType) return V;
+  if(typeRank(TargetType) < 0) return LogErrorV(tok, "type", "cannot convert to void");
   if(typeRank(originalType) < 0) return LogErrorV(tok,"type", "void value used in expression");
   if(typeRank(originalType) > typeRank(TargetType)) 
     return LogErrorV(tok, "type", "Type narrowing from " + getTypeName(originalType) + " to " + getTypeName(TargetType));
@@ -1912,9 +1927,18 @@ static bool isFunctionBody = false;
 
 //CODEGEN()
 
-Value *IntASTnode::codegen() { return nullptr; }
-Value *FloatASTnode::codegen() { return nullptr; }
-Value *BoolASTnode::codegen() { return nullptr; }
+Value *IntASTnode::codegen() {
+  return ConstantInt::get(TheContext, APInt(32, Val,  true)); //signed integer
+}
+Value *FloatASTnode::codegen() {
+  return ConstantFP::get(Type::getFloatTy(TheContext), Val);
+}
+
+Value *BoolASTnode::codegen() {
+  if(Bool) return ConstantInt::get(Type::getInt1Ty(TheContext), 1);
+  else return ConstantInt::get(Type::getInt1Ty(TheContext), 0);
+}
+
 Value *VariableASTnode::codegen() { return nullptr; }
 Value *EmptyStmtAST::codegen() { return nullptr; }
 Value *VarDeclAST::codegen() { return nullptr; }
@@ -1922,16 +1946,114 @@ Value *GlobVarDeclAST::codegen() { return nullptr; }
 Value *ExprAST::codegen() { return nullptr; }
 Value *UnaryExprAST::codegen() { return nullptr; }
 Value *AssignmentExprAST::codegen() { return nullptr; }
-Value *BlockAST::codegen() { return nullptr; }
-Value *FunctionDeclAST::codegen() { return nullptr; }
+
 Value *IfExprAST::codegen() { return nullptr; }
 Value *WhileExprAST::codegen() { return nullptr; }
-Value *ReturnAST::codegen() { return nullptr; }
 Value *ArgsAST::codegen() { return nullptr; }
 Value *ProgramAST::codegen() { return nullptr; }
-Function *FunctionPrototypeAST::codegen() { return nullptr; }
 
+//std::vector<std::unique_ptr<ParamAST>> Params; // vector of parameters
+Function *FunctionPrototypeAST::codegen() {
+  std::vector<llvm::Type*> parameterTypes; //Type * shadowed by string Type in FPAST class
+  for(int i = 0; i < Params.size(); i++) {
+    parameterTypes.push_back(getLLVMType(Params[i]->getType()));
+  }
 
+  //return type, parameters, constant number of parameters
+  FunctionType *FunType = FunctionType::get(getLLVMType(Type), parameterTypes, false);
+  
+  //check for alreadya existing function
+  Function *taken = TheModule->getFunction(Name); //getFunction searches the module for a function with this name, nullptr if none found
+  if(taken) {
+    if(taken->getFunctionType() != FunType) { //no polymorphism in miniC
+      LogErrorV(Tok, "type", "Conflicting function declaration of the function " + Name);
+      return nullptr; //cant return LogErrorV, Function * != Value *
+    }
+    return taken;
+  }
+  
+  Function *Func = Function::Create(FunType, Function::ExternalLinkage, Name, TheModule.get());
+
+  int index = 0;
+  //argument naming for .ll readability
+  for(Argument &Arg : Func->args()) {
+    Arg.setName(Params[index]->getName());
+    index++;
+  }
+
+  return Func;
+
+}
+
+//codegen for blocks such as {decls stmts} and takes care of scopes
+//DOES NOT generate basic blocks, that is done by functions and some other statements
+Value *BlockAST::codegen() {
+  //if the block is a part of a function, then functiondecl codegen already set isFuncBody = true
+  //in that case, the block does not open a new scope, because function params and body declarations are within the same scope
+
+  bool enterNewScope = !isFunctionBody;
+  //set to false, because nested blocks will call their own codegen(), which need to open new scopes
+
+  isFunctionBody = false;
+
+  if(enterNewScope) enterScope();
+
+  for(auto &Declaration : LocalDecls) {
+    Declaration->codegen();
+  }
+
+  for(auto &Statement : Stmts) {
+    Statement->codegen();
+  }
+
+  if(enterNewScope) exitScope();
+
+  return nullptr;
+
+}
+
+//generate a command for exiting a function and checks if return type matches that of the function
+/*
+class ReturnAST : public ASTnode {
+  TOKEN Tok;
+  std::unique_ptr<ASTnode> Val;
+*/
+Value *ReturnAST::codegen() {
+  Function *CurrentFunction = Builder.GetInsertBlock()->getParent(); //gets the current function in which the builder is
+  Type *ReturnType = CurrentFunction->getReturnType();
+  if(Val == nullptr) {
+    if(!ReturnType->isVoidTy()) return LogErrorV(Tok, "type", "Non void function without return value");
+    Builder.CreateRetVoid();
+    //Syntactically valid after return code that mustn't be ignored
+    BasicBlock *postReturnCode = BasicBlock::Create(TheContext, "postReturnCode", CurrentFunction);
+    Builder.SetInsertPoint(postReturnCode);
+    return nullptr;
+  }
+  if(ReturnType->isVoidTy()) return LogErrorV(Tok, "type", "void function with return value");
+  Value *V = Val->codegen();
+  if(V == nullptr) return nullptr;
+  V = convertTo(V, ReturnType, Tok);
+  Builder.CreateRet(V);
+  //Syntactically valid after return code that mustn't be ignored
+  BasicBlock *postReturnCode = BasicBlock::Create(TheContext, "postReturnCode", CurrentFunction);
+  Builder.SetInsertPoint(postReturnCode);
+  return nullptr;
+}
+
+//Creates the whole function definition; prototype, entry block, body, etc.
+/*
+class FunctionDeclAST : public DeclAST {
+  std::unique_ptr<FunctionPrototypeAST> Proto;
+  std::unique_ptr<ASTnode> Block;
+*/
+Value *FunctionDeclAST::codegen() {
+  Function *Func = Proto->codegen();
+  if(!Func) return nullptr;
+  //Check if the function body has already been defined
+  if(!Func->empty()) return LogErrorV(Proto->getToken(), "scope", "Function of the name " + Proto->getName() + " already defined");
+  BasicBlock *entryBlock = BasicBlock::Create(TheContext, "entry", Func);
+  Builder.SetInsertPoint(entryBlock);
+}
 
 
 //===----------------------------------------------------------------------===//
