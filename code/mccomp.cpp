@@ -1830,7 +1830,7 @@ static Type *getLLVMType(std::string stringOfType) {
 //symbol table struct
 struct SymbolInfo {
   Value *Storage; //address for symbol (AllocaInst* or GlobalVariable*)
-  Type *Ty; //LLVM type of symbol
+  Type *Ty; //LLVM type of symbol, because in LLVM, a pointer ptr is typeless, hence the Builder doesnt know what is actually stored in memory
 };
 
 //Symbol table stack, using a vector to implement layered scopes structure
@@ -1939,18 +1939,16 @@ Value *BoolASTnode::codegen() {
   else return ConstantInt::get(Type::getInt1Ty(TheContext), 0);
 }
 
-Value *VariableASTnode::codegen() { return nullptr; }
-Value *EmptyStmtAST::codegen() { return nullptr; }
-Value *VarDeclAST::codegen() { return nullptr; }
+
+
 Value *GlobVarDeclAST::codegen() { return nullptr; }
 Value *ExprAST::codegen() { return nullptr; }
 Value *UnaryExprAST::codegen() { return nullptr; }
-Value *AssignmentExprAST::codegen() { return nullptr; }
 
 Value *IfExprAST::codegen() { return nullptr; }
 Value *WhileExprAST::codegen() { return nullptr; }
 Value *ArgsAST::codegen() { return nullptr; }
-Value *ProgramAST::codegen() { return nullptr; }
+
 
 //std::vector<std::unique_ptr<ParamAST>> Params; // vector of parameters
 Function *FunctionPrototypeAST::codegen() {
@@ -2053,7 +2051,119 @@ Value *FunctionDeclAST::codegen() {
   if(!Func->empty()) return LogErrorV(Proto->getToken(), "scope", "Function of the name " + Proto->getName() + " already defined");
   BasicBlock *entryBlock = BasicBlock::Create(TheContext, "entry", Func);
   Builder.SetInsertPoint(entryBlock);
+  enterScope();
+  int index = 0;
+  for (Argument &a : Func->args()) {
+    const std::string &parameterName = Proto->getParams()[index]->getName();
+    AllocaInst *loc = CreateEntryBlockAlloca(Func, parameterName, a.getType());
+    Builder.CreateStore(&a, loc);
+    if(!declare(parameterName, {loc, a.getType()})) {
+      //parameterName from Prototype, not Argument.getName(), if the function has already been declared, it still holds old variable names
+      return LogErrorV(Proto->getParams()[index]->getToken(), "scope", "parameter name duplicated: " + parameterName);
+    }
+    index++;
+  }
+  isFunctionBody = true;
+  Block->codegen();
+  //now Builder is in the last block of the function. 
+  //in case of void func without a return statement, or inside postreturncode block(see ReturnAST::codegen()),
+  //the block may be without end, so we return the last command using getTerminator(), and if there is none
+  //the compiler terminates it itself, using a return command fitting the function return type its nullValue, 0, 0.0 or false
+  if(!Builder.GetInsertBlock()->hasTerminator()) { 
+    Type *retType = Func->getReturnType();
+    if(retType->isVoidTy()) Builder.CreateRetVoid();
+    else Builder.CreateRet(Constant::getNullValue(retType));
+  }
+  exitScope();
+  if(verifyFunction(*Func, &errs())) {
+    fprintf(stderr, "internal error: invalid IR generated for function with name %s\n", Proto->getName().c_str());
+    exit(1);
+  }
+  return Func;
 }
+
+/*
+(program ::= extern_list decl_list | decl_list)
+class ProgramAST : public ASTnode {
+  std::vector<std::unique_ptr<FunctionPrototypeAST>> Externs;
+  std::vector<std::unique_ptr<ASTnode>> Decls;
+*/
+//"Tree root", opens the global Scope and launches the in order traversal of codegen() for all his children
+Value *ProgramAST::codegen() {
+  //open the global scope, Scopes[0]
+  enterScope();
+  //codegen for all externs, allows the module to find them via getFunction()
+  for(std::unique_ptr<FunctionPrototypeAST> &e : Externs) {
+    e->codegen();
+  }
+  //same for global variables and function definitions, both ASTs inherit from ASTnode, so the correct codegen() runs
+  for(std::unique_ptr<ASTnode> &d : Decls) {
+    d->codegen();
+  }
+  return nullptr;
+}
+
+
+//reserve memory for a variable and inputs it into current scope
+/*
+class VarDeclAST : public DeclAST {
+  std::unique_ptr<VariableASTnode> Var;  // ime in token spremenljivke
+  std::string Type; 
+*/
+Value *VarDeclAST::codegen() {
+  Function *CurFunc = Builder.GetInsertBlock()->getParent();
+  llvm::Type *VariableType =getLLVMType(Type);
+  AllocaInst *memSlot = CreateEntryBlockAlloca(CurFunc, getName(), VariableType);
+  if(!declare(Var->getName(), {memSlot, VariableType})) {
+    return LogErrorV(Var->getToken(), "scope", "variable of name " + Var->getName() + " has already been declared in this scope");
+  }
+  //initial value to avoid indeterminant values
+  Builder.CreateStore(Constant::getNullValue(VariableType), memSlot);
+  return memSlot; 
+}
+
+//Reads the current value from the variables memory address and passes it to its parent for further operations
+/*
+class VariableASTnode : public ASTnode {
+protected:
+  TOKEN Tok;
+  std::string Name;
+  IDENT_TYPE VarType;
+
+*/
+Value *VariableASTnode::codegen() {
+  SymbolInfo *Symbol = lookup(Name);
+  if(!Symbol) {
+    return LogErrorV(Tok, "undeclared", "The variable of the name " + Name + " has not been declared");
+  }
+  return Builder.CreateLoad(Symbol->Ty, Symbol->Storage, Name);
+}
+
+
+//for assignment statements such as x = y + 3;, it computes the expression on the right of the '=', converts the result to the variable type and stores it
+/*
+class AssignmentExprAST : public ASTnode {
+  TOKEN ID;
+  std::string name;
+  std::unique_ptr<ASTnode> right;
+*/
+Value *AssignmentExprAST::codegen() {
+  SymbolInfo *Symbol = lookup(name);
+  // check the left side first, so the first reported error follows source order, as per coursework instructions
+  if(!Symbol) {
+    return LogErrorV(ID, "undeclared", "variable of the name " + name + " has not been declared");
+  }
+  Value *Val = right->codegen();
+  if(!Val) return nullptr;
+  Val = convertTo(Val, Symbol->Ty, ID);
+  Builder.CreateStore(Val, Symbol->Storage);
+  return Val;
+}
+
+Value *EmptyStmtAST::codegen() {
+  return nullptr;
+}
+
 
 
 //===----------------------------------------------------------------------===//
@@ -2106,7 +2216,7 @@ int main(int argc, char **argv) {
                                            std::move(TopLevelDecls));
   llvm::outs() << *Root;
   //  fprintf(stderr, "Parsing Finished\n");
-
+  Root->codegen();
   printf(
       "********************* FINAL IR (begin) ****************************\n");
   // Print out all of the generated code into a file called output.ll
@@ -2119,7 +2229,7 @@ int main(int argc, char **argv) {
     errs() << "Could not open file: " << EC.message();
     return 1;
   }
-  // TheModule->print(errs(), nullptr); // print IR to terminal
+  TheModule->print(errs(), nullptr); // print IR to terminal
   TheModule->print(dest, nullptr);
   printf(
       "********************* FINAL IR (end) ******************************\n");

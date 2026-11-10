@@ -1,0 +1,95 @@
+; ModuleID = 'mini-c'
+source_filename = "mini-c"
+
+define i32 @identity(i32 %n) {
+entry:
+  %n1 = alloca i32, align 4
+  store i32 %n, ptr %n1, align 4
+  %n2 = load i32, ptr %n1, align 4
+  ret i32 %n2
+
+postReturnCode:                                   ; No predecessors!
+  ret i32 0
+}
+
+define i32 @locals(i32 %n) {
+entry:
+  %y = alloca i32, align 4
+  %x = alloca i32, align 4
+  %n1 = alloca i32, align 4
+  store i32 %n, ptr %n1, align 4
+  store i32 0, ptr %x, align 4
+  store i32 0, ptr %y, align 4
+  %n2 = load i32, ptr %n1, align 4
+  store i32 %n2, ptr %x, align 4
+  %x3 = load i32, ptr %x, align 4
+  store i32 %x3, ptr %y, align 4
+  %y4 = load i32, ptr %y, align 4
+  ret i32 %y4
+
+postReturnCode:                                   ; No predecessors!
+  ret i32 0
+}
+
+define i32 @chain(i32 %n) {
+entry:
+  %b = alloca i32, align 4
+  %a = alloca i32, align 4
+  %n1 = alloca i32, align 4
+  store i32 %n, ptr %n1, align 4
+  store i32 0, ptr %a, align 4
+  store i32 0, ptr %b, align 4
+  %n2 = load i32, ptr %n1, align 4
+  store i32 %n2, ptr %b, align 4
+  store i32 %n2, ptr %a, align 4
+  %a3 = load i32, ptr %a, align 4
+  ret i32 %a3
+
+postReturnCode:                                   ; No predecessors!
+  ret i32 0
+}
+
+define float @widen(i32 %n) {
+entry:
+  %f = alloca float, align 4
+  %n1 = alloca i32, align 4
+  store i32 %n, ptr %n1, align 4
+  store float 0.000000e+00, ptr %f, align 4
+  %n2 = load i32, ptr %n1, align 4
+  %integerToFloat = sitofp i32 %n2 to float
+  store float %integerToFloat, ptr %f, align 4
+  %f3 = load float, ptr %f, align 4
+  ret float %f3
+
+postReturnCode:                                   ; No predecessors!
+  ret float 0.000000e+00
+}
+
+define i32 @modifyParam(i32 %n) {
+entry:
+  %n1 = alloca i32, align 4
+  store i32 %n, ptr %n1, align 4
+  store i32 7, ptr %n1, align 4
+  %n2 = load i32, ptr %n1, align 4
+  ret i32 %n2
+
+postReturnCode:                                   ; No predecessors!
+  ret i32 0
+}
+
+define i32 @shadow(i32 %n) {
+entry:
+  %x2 = alloca i32, align 4
+  %x = alloca i32, align 4
+  %n1 = alloca i32, align 4
+  store i32 %n, ptr %n1, align 4
+  store i32 0, ptr %x, align 4
+  store i32 1, ptr %x, align 4
+  store i32 0, ptr %x2, align 4
+  store i32 2, ptr %x2, align 4
+  %x3 = load i32, ptr %x, align 4
+  ret i32 %x3
+
+postReturnCode:                                   ; No predecessors!
+  ret i32 0
+}
