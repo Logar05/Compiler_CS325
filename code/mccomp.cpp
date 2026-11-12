@@ -1942,8 +1942,8 @@ Value *BoolASTnode::codegen() {
 
 
 Value *GlobVarDeclAST::codegen() { return nullptr; }
-Value *ExprAST::codegen() { return nullptr; }
-Value *UnaryExprAST::codegen() { return nullptr; }
+
+
 
 Value *IfExprAST::codegen() { return nullptr; }
 Value *WhileExprAST::codegen() { return nullptr; }
@@ -2164,6 +2164,140 @@ Value *EmptyStmtAST::codegen() {
   return nullptr;
 }
 
+
+
+//helper function that takes 2 already computed operands and an operator, then constructs
+//an arithmetic expression with correct type conversions
+//used in ExprAST::codegen()
+static Value *arithmeticCodegen(TOKEN Op, Value *LeftNode, Value *RightNode) {
+  //every arithmetic expression is of type int, unless at least one float is present, in which case the expr result type is float
+  llvm::Type *ResultType = Type::getInt32Ty(TheContext);
+  if(LeftNode->getType()->isFloatTy() || RightNode->getType()->isFloatTy()) ResultType = Type::getFloatTy(TheContext);
+  LeftNode = convertTo(LeftNode, ResultType, Op);
+  RightNode = convertTo(RightNode, ResultType, Op);
+  if(LeftNode == nullptr || RightNode == nullptr) return nullptr;
+  bool expandToFloat = ResultType->isFloatTy();
+  switch(Op.type) {
+    case PLUS:
+      if(expandToFloat) return Builder.CreateFAdd(LeftNode, RightNode, "addTemporaryFloat");
+      return Builder.CreateAdd(LeftNode, RightNode, "addTemporaryInt");
+    case MINUS:
+      if(expandToFloat) return Builder.CreateFSub(LeftNode, RightNode, "subTemporaryFloat");
+      return Builder.CreateSub(LeftNode, RightNode, "subTemporaryInt");
+    case ASTERIX:
+      if(expandToFloat) return Builder.CreateFMul(LeftNode, RightNode, "mulTemporaryFloat");
+      return Builder.CreateMul(LeftNode, RightNode, "mulTemporaryInt");
+    case DIV:
+      if(expandToFloat) return Builder.CreateFDiv(LeftNode, RightNode, "divTemporaryFloat");
+      return Builder.CreateSDiv(LeftNode, RightNode, "divTemporaryInt");
+    case MOD:
+      if(expandToFloat) return LogErrorV(Op, "type", "operation % (mod) only possible on operands of type integer");
+      return Builder.CreateSRem(LeftNode, RightNode, "moduloTemporaryInt");
+  }
+  return nullptr;
+}
+
+static Value *shortCircCodegen(TOKEN Op, ASTnode *Left, ASTnode *Right) {
+  Value *LeftVal = Left->codegen();
+  if(!LeftVal) return nullptr;
+  LeftVal = toBool(LeftVal, Op);
+  Function *curFunc = Builder.GetInsertBlock()->getParent();
+  AllocaInst *res = CreateEntryBlockAlloca(curFunc, "shortCircuitLeftRes", LeftVal->getType());
+  Builder.CreateStore(LeftVal, res);
+  BasicBlock *CaseRight = BasicBlock::Create(TheContext, "shortCircuitRight", curFunc);
+  BasicBlock *CaseSkipEval = BasicBlock::Create(TheContext, "shortCircuitSkipEval", curFunc);
+  if(Op.type == AND) {
+    Builder.CreateCondBr(LeftVal, CaseRight, CaseSkipEval);
+  } else Builder.CreateCondBr(LeftVal, CaseSkipEval, CaseRight);
+  Builder.SetInsertPoint(CaseRight);
+  Value *RightVal = Right->codegen();
+  if(!RightVal) return nullptr;
+  RightVal = toBool(RightVal, Op);
+  Builder.CreateStore(RightVal, res);
+  Builder.CreateBr(CaseSkipEval);
+  Builder.SetInsertPoint(CaseSkipEval);
+  return Builder.CreateLoad(RightVal->getType(), res, "shortCircuitResult");
+}
+
+Value *comparisonCodegen(TOKEN Op, Value *LeftVal, Value *RightVal) {
+  llvm::Type *ResType = Type::getInt32Ty(TheContext);
+  if(LeftVal->getType()->isFloatTy() || RightVal->getType()->isFloatTy()) {
+    ResType = Type::getFloatTy(TheContext);
+  }
+  LeftVal = convertTo(LeftVal, ResType, Op);
+  RightVal = convertTo(RightVal, ResType, Op);
+  if(ResType->isFloatTy()) {
+    switch(Op.type) {
+      case EQ:
+        return Builder.CreateFCmpUEQ(LeftVal, RightVal, "floatEqualtemp");
+      case NE:
+        return Builder.CreateFCmpUNE(LeftVal, RightVal, "floatNotEqualtemp");
+      case GE:
+        return Builder.CreateFCmpUGE(LeftVal, RightVal, "floatGreaterEqualtmp");
+      case GT:
+        return Builder.CreateFCmpUGT(LeftVal, RightVal, "floatGreatertemp");
+      case LT:
+        return Builder.CreateFCmpULT(LeftVal, RightVal, "floatLesstemp");
+      case LE:
+        return Builder.CreateFCmpULE(LeftVal, RightVal, "floatLessEqtemp");
+    }
+  } else {
+    switch(Op.type) {
+      case LE:
+        return Builder.CreateICmpSLE(LeftVal, RightVal, "intLessEqtemp");
+      case LT:
+        return Builder.CreateICmpSLT(LeftVal, RightVal, "intLesstemp");
+      case GT:
+        return Builder.CreateICmpSGT(LeftVal, RightVal, "intGreatertemp");
+      case GE:
+        return Builder.CreateICmpSGE(LeftVal, RightVal, "intGreaterEQtemp");
+      case NE:
+        return Builder.CreateICmpNE(LeftVal, RightVal, "intNotEqualtemp");
+      case EQ:
+        return Builder.CreateICmpEQ(LeftVal, RightVal, "intEQtemp");
+    }
+  }
+  return nullptr;
+}
+
+Value *ExprAST::codegen() {
+  if(Op.type == AND || Op.type == OR) return shortCircCodegen(Op, Node1.get(), Node2.get());
+  Value *LeftValue = Node1->codegen();
+  Value *RightValue = Node2->codegen();
+  if(!LeftValue || !RightValue) return nullptr;
+  switch(Op.type) {
+    case PLUS:
+      return arithmeticCodegen(Op, LeftValue, RightValue);
+    case MINUS:
+      return arithmeticCodegen(Op, LeftValue, RightValue);
+    case ASTERIX:
+      return arithmeticCodegen(Op, LeftValue, RightValue);
+    case DIV:
+      return arithmeticCodegen(Op, LeftValue, RightValue);
+    case MOD:
+      return arithmeticCodegen(Op, LeftValue, RightValue);
+  }
+
+  Value *cmpVal = comparisonCodegen(Op, LeftValue, RightValue);
+  if(!cmpVal) return nullptr;
+  return cmpVal;
+}
+
+Value *UnaryExprAST::codegen() {
+  Value *operandVal = Operated->codegen();
+  if(!operandVal) return nullptr;
+  if(Op.type == MINUS) {
+    if(operandVal->getType()->isIntegerTy(1)) 
+      operandVal = convertTo(operandVal, Type::getInt32Ty(TheContext), Op);
+    if(operandVal->getType()->isIntegerTy(32)) return Builder.CreateNeg(operandVal, "negationTemp");
+    else if(operandVal->getType()->isFloatTy()) return Builder.CreateFNeg(operandVal, "negationFloatTemp");
+  }
+  else if(Op.type == NOT) {
+    operandVal = toBool(operandVal, Op);
+    return Builder.CreateNot(operandVal, "logicalNegationTemp");
+  }
+  return LogErrorV(Op, "type", "negation used on a wrong value type");
+}
 
 
 //===----------------------------------------------------------------------===//
