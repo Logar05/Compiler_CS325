@@ -12,8 +12,8 @@ Program
       Assignment: c
         Un Operator: !
           BoolLiteral: true
-      Assignment: a
-        Assignment: b
+      Assignment: b
+        Assignment: a
           Bin Operator: -
             Un Operator: -
               Variable: a

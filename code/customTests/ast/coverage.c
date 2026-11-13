@@ -5,7 +5,7 @@ bool flag(int a, float b) {
   bool c;
   ;
   c = !true;
-  a = b = -a - -1;
+  b = a = -a - -1;
   while (a < 10) a = a + 1;
   while (c) ;
   if (a) { return false; }

@@ -1941,13 +1941,8 @@ Value *BoolASTnode::codegen() {
 
 
 
-Value *GlobVarDeclAST::codegen() { return nullptr; }
 
 
-
-Value *IfExprAST::codegen() { return nullptr; }
-Value *WhileExprAST::codegen() { return nullptr; }
-Value *ArgsAST::codegen() { return nullptr; }
 
 
 //std::vector<std::unique_ptr<ParamAST>> Params; // vector of parameters
@@ -2299,6 +2294,97 @@ Value *UnaryExprAST::codegen() {
   return LogErrorV(Op, "type", "negation used on a wrong value type");
 }
 
+/*
+class IfExprAST : public ASTnode {
+  TOKEN Tok;
+  std::unique_ptr<ASTnode> Cond, Then, Else;
+*/
+Value *IfExprAST::codegen() {
+  Value *conditionVal = Cond->codegen();
+  if(!conditionVal) return nullptr;
+  conditionVal = toBool(conditionVal, Tok);
+  //if(!conditionVal) return nullptr;
+  Function *curFunc = Builder.GetInsertBlock()->getParent();
+  BasicBlock *CaseTrue = BasicBlock::Create(TheContext, "trueBlock", curFunc);
+  BasicBlock *CaseFalse = nullptr;
+  if(Else) CaseFalse = BasicBlock::Create(TheContext, "falseBlock", curFunc);
+  BasicBlock *PostIfStmtBlock = BasicBlock::Create(TheContext, "postIfCode", curFunc);
+  if(!Else)
+    Builder.CreateCondBr(conditionVal, CaseTrue, PostIfStmtBlock);
+  else Builder.CreateCondBr(conditionVal, CaseTrue, CaseFalse);
+  Builder.SetInsertPoint(CaseTrue);
+  Then->codegen();
+  if(!Builder.GetInsertBlock()->hasTerminator()) {
+    Builder.CreateBr(PostIfStmtBlock);
+  }
+  if(Else) {
+    Builder.SetInsertPoint(CaseFalse);
+    Else->codegen();
+    if(!Builder.GetInsertBlock()->hasTerminator()) Builder.CreateBr(PostIfStmtBlock);
+  }
+  Builder.SetInsertPoint(PostIfStmtBlock);
+  return nullptr;
+}
+
+/*
+class WhileExprAST : public ASTnode {
+  TOKEN Tok;
+  std::unique_ptr<ASTnode> Cond, Body;
+*/
+Value *WhileExprAST::codegen() {
+  Function *curFunc = Builder.GetInsertBlock()->getParent();
+  BasicBlock *whileHead = BasicBlock::Create(TheContext, "whileCondBlock", curFunc);
+  BasicBlock *whileBody = BasicBlock::Create(TheContext, "whileBodyBlock", curFunc);
+  BasicBlock *postWhileCode = BasicBlock::Create(TheContext, "postWhileContinue", curFunc);
+  Builder.CreateBr(whileHead);
+  Builder.SetInsertPoint(whileHead);
+  Value *conditionVal = Cond->codegen();
+  if(!conditionVal) return nullptr;
+  conditionVal = toBool(conditionVal, Tok);
+  Builder.CreateCondBr(conditionVal, whileBody, postWhileCode);
+  Builder.SetInsertPoint(whileBody);
+  Body->codegen();
+  if(!Builder.GetInsertBlock()->hasTerminator()) Builder.CreateBr(whileHead);
+  Builder.SetInsertPoint(postWhileCode);
+  return nullptr;
+}
+
+//generate function call and check call to declaration compatibility
+/*
+class ArgsAST : public ASTnode {
+  TOKEN Tok;
+  std::string Callee;
+  std::vector<std::unique_ptr<ASTnode>> ArgsList;
+*/
+Value *ArgsAST::codegen() {
+  std::vector<Value *> args;
+  Function *CalleeFunc = TheModule->getFunction(Callee);
+  if(!CalleeFunc) return LogErrorV(Tok, "undeclared", "Function of the name " + Callee + " has not been declared");
+  if(CalleeFunc->arg_size() != ArgsList.size()) return LogErrorV(Tok, "arity", "Argument count not matching the function of the name " 
+  + Callee + " which expects " + to_string(CalleeFunc->arg_size()) + " and got passed " + to_string(ArgsList.size()));
+  for(int i = 0; i < ArgsList.size(); i++) {
+    Value *arg = ArgsList[i]->codegen();
+    if(!arg) return nullptr;
+    arg = convertTo(arg, CalleeFunc->getArg(i)->getType(), Tok);
+    args.push_back(arg);
+  }
+  return Builder.CreateCall(CalleeFunc, args);
+}
+
+/*
+class GlobVarDeclAST : public DeclAST {
+  std::unique_ptr<VariableASTnode> Var;
+  std::string Type;
+*/
+Value *GlobVarDeclAST::codegen() {
+  llvm::Type *GlobVarType = getLLVMType(Type);
+  GlobalVariable *GlobVar = new GlobalVariable(*TheModule, GlobVarType, false, GlobalValue::ExternalLinkage, Constant::getNullValue(GlobVarType), getName());
+  if(!declare(getName(), {GlobVar, GlobVarType})) {
+    return LogErrorV(Var->getToken(), "scope", "global variable of the name " + getName() + " has already been defined in the global scope");
+  }
+  //ProgramAST only has Scope[0] open, in which declare writes
+  return GlobVar;
+}
 
 //===----------------------------------------------------------------------===//
 // AST Printer
