@@ -10,7 +10,8 @@ base = "class ASTnode {\n\npublic:\n"
 assert base in src, "ASTnode layout changed"
 src = src.replace(base, base + "  virtual std::string flat() const { return \"<?>\"; }\n", 1)
 for c in ["IntASTnode", "BoolASTnode", "FloatASTnode", "VariableASTnode",
-          "ExprAST", "UnaryExprAST", "ArgsAST", "AssignmentExprAST"]:
+          "ExprAST", "UnaryExprAST", "ArgsAST", "AssignmentExprAST",
+          "AccessArrElementAST"]:
     pat = f"class {c} : public ASTnode {{\n"
     assert pat in src, c
     src = src.replace(pat, pat + "public: std::string flat() const override;\nprivate:\n", 1)
@@ -28,7 +29,12 @@ std::string UnaryExprAST::flat() const {
   return "(" + Op.lexeme + " " + Operated->flat() + ")";
 }
 std::string AssignmentExprAST::flat() const {
-  return "(" + name + " = " + right->flat() + ")";
+  return "(" + target->flat() + " = " + right->flat() + ")";
+}
+std::string AccessArrElementAST::flat() const {
+  std::string s = Name;
+  for (auto &i : Indicies) s += "[" + i->flat() + "]";
+  return s;
 }
 std::string ArgsAST::flat() const {
   std::string s = Callee + "(";

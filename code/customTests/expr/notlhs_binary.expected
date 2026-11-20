@@ -1,2 +1,1 @@
-(a + b)
-LEFTOVER token '=' [rc=4]
+EXIT 2: 1:7 Error: left side of assignment is not an addressable memory location

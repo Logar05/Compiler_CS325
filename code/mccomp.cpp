@@ -440,6 +440,9 @@ static std::string indentString(int depth) {
 class ASTnode {
 
 public:
+  virtual bool isValueLeft() const { return false; }
+  //return the address for load operations, differentiates between primitive data types and arrays using GEP
+  virtual Value *codegenAddress(llvm::Type *&ElTy)  { return nullptr; }
   virtual ~ASTnode() {}
   virtual Value *codegen() { return nullptr; };
   virtual std::string to_string(int depth) const { return ""; };
@@ -504,6 +507,8 @@ public:
       : Tok(tok), Name(Name), VarType(IDENT_TYPE::IDENTIFIER) {}
   virtual Value *codegen() override;
   const TOKEN &getToken() const { return Tok; }
+  Value *codegenAddress(llvm::Type *&ElTy) override;
+  bool isValueLeft() const override { return true; }
   const std::string &getName() const { return Name; }
   const std::string &getType() const { return Tok.lexeme; }
   const IDENT_TYPE getVarType() const { return VarType; }
@@ -548,15 +553,21 @@ public:
 class VarDeclAST : public DeclAST {
   std::unique_ptr<VariableASTnode> Var;
   std::string Type;
-
+  //for scalar values empty, {x, y, z} for array[x][y][z], defaults to empty initialization
+  std::vector<int> ArrayDimensions;
 public:
-  VarDeclAST(std::unique_ptr<VariableASTnode> var, const std::string &type)
-      : Var(std::move(var)), Type(type) {}
+  VarDeclAST(std::unique_ptr<VariableASTnode> var, const std::string &type, std::vector<int> dimensions = {})
+      : Var(std::move(var)), Type(type), ArrayDimensions(std::move(dimensions)) {}
   const std::string &getType() const { return Type; }
+  const std::vector<int> &getDimensions() const { return ArrayDimensions; }
   virtual Value *codegen() override;
   const std::string &getName() const { return Var->getName(); }
   std::string to_string(int depth) const override {
-    return indentString(depth) + "Variable Declaration: " + Type + " " + Var->getName() + "\n";
+    std::string dimensionsString;
+    for(int i = 0; i < ArrayDimensions.size(); i++) {
+      dimensionsString = dimensionsString + "[" + std::to_string(ArrayDimensions[i]) + "]";
+    }
+    return indentString(depth) + "Variable Declaration: " + Type + " " + Var->getName() + " " + dimensionsString + "\n";
   }
 };
 
@@ -564,10 +575,10 @@ public:
 class GlobVarDeclAST : public DeclAST {
   std::unique_ptr<VariableASTnode> Var;
   std::string Type;
-
+  std::vector<int> ArrayDimensions;
 public:
-  GlobVarDeclAST(std::unique_ptr<VariableASTnode> var, const std::string &type)
-      : Var(std::move(var)), Type(type) {}
+  GlobVarDeclAST(std::unique_ptr<VariableASTnode> var, const std::string &type, std::vector<int> dims = {})
+      : Var(std::move(var)), Type(type), ArrayDimensions(std::move(dims)) {}
   const std::string &getType() const { return Type; }
   virtual Value *codegen() override;
   const std::string &getName() const { return Var->getName(); }
@@ -637,13 +648,13 @@ class UnaryExprAST : public ASTnode {
 //helper class for assigning operations, also supports a = b = c ...
 class AssignmentExprAST : public ASTnode {
   TOKEN ID;
-  std::string name;
+  std::unique_ptr<ASTnode> target;
   std::unique_ptr<ASTnode> right;
   public:
   virtual Value *codegen() override;
-  AssignmentExprAST(TOKEN ident, std::string name1, std::unique_ptr<ASTnode> desna) : ID(ident), name(name1), right(std::move(desna)) {}  
+  AssignmentExprAST(TOKEN ident, std::unique_ptr<ASTnode> target, std::unique_ptr<ASTnode> desna) : ID(ident), target(std::move(target)), right(std::move(desna)) {}  
   std::string to_string(int depth) const override {
-    return indentString(depth) + "Assignment: " + name + "\n" + right->to_string(depth + 1);
+    return indentString(depth) + "Assignment: " + "\n" + target->to_string(depth + 1) + "\n" + right->to_string(depth + 1);
   }
 };
 
@@ -783,6 +794,27 @@ public:
   virtual Value *codegen() override;
 };
 
+class AccessArrElementAST : public ASTnode {
+  TOKEN Tok;
+  std::string Name;
+  std::vector<std::unique_ptr<ASTnode>> Indicies; //subtrees for each array index, as they can be expressions
+  
+public:
+  AccessArrElementAST(TOKEN tok, const std::string &name, std::vector<std::unique_ptr<ASTnode>> indices) : Tok(tok), Name(name), Indicies(std::move(indices)) {}
+  Value *codegen() override;
+  Value *codegenAddress(llvm::Type *&ElTy) override;
+  bool isValueLeft() const override { return true; }
+  std::string to_string(int depth) const override {
+    std::string arrayAccessString = indentString(depth) + "Access of array element: " + Name + "\n";
+    for(auto &index : Indicies) {
+      arrayAccessString = arrayAccessString + index->to_string(depth + 1);
+    }
+    return arrayAccessString;
+  };
+  TOKEN getToken() const { return Tok; }
+  const std::string &getName() const { return Name; }
+};
+
 // [AI-generated: Claude] operator<< from spec 1.3, adapted to to_string(depth)
 llvm::raw_ostream &operator<<(llvm::raw_ostream &os, const ASTnode &ast) {
   os << ast.to_string(0);
@@ -847,6 +879,7 @@ static std::unique_ptr<ASTnode> ParseRelExpr();
 static std::unique_ptr<ASTnode> ParseEqualityExpr();
 static std::unique_ptr<ASTnode> ParseANDExpr();
 static std::unique_ptr<ASTnode> ParseRvalExpr();
+static bool ParseDim(std::vector<int> &dimensions);
 
 
 //
@@ -857,6 +890,23 @@ static bool isFirstExpr(int t);
 static bool isFirstStmt(int t);
 static bool isFollowStmt(int t);
 
+static bool ParseDim(std::vector<int> &dimensions) {
+  while(CurTok.type == LBOX) {
+    getNextToken(); //eat [
+    if(CurTok.type != INT_LIT) {
+      LogError(CurTok, "expected integer array dimensions!");
+      return false;
+    }
+    dimensions.push_back(CurTok.getIntVal());
+    getNextToken(); //eat dimension
+    if(CurTok.type != RBOX) {
+      LogError(CurTok, "expected ']' after array dimension!");
+      return false;
+    }
+    getNextToken(); //eat ]
+  }
+  return true;
+}
 
 //helper functions for often needed set belonging checks
 static bool isVarType(int t) {
@@ -938,6 +988,19 @@ static std::unique_ptr<ASTnode> ParseIdentTail(TOKEN identifierToken) {
     if(CurTok.type != RPAR) return LogError(CurTok, "expected ')' for function call");
     getNextToken();
     return std::make_unique<ArgsAST>(identifierToken, identifierToken.getIdentifierStr(), std::move(argsParsed));
+  }
+  //recursion down back to another parsePrimary -> identtail -> arrayAccess production allows nested array accesses, such as x[y[z[i]]]
+  else if(CurTok.type == LBOX) {
+    std::vector<std::unique_ptr<ASTnode>> Indxs;
+    while(CurTok.type == LBOX) {
+      getNextToken();
+      auto index = ParseExper();
+      if(!index) return nullptr;
+      if(CurTok.type != RBOX) return LogError(CurTok, "Expected ']' after index for the array");
+      getNextToken();
+      Indxs.push_back(std::move(index));
+    }
+    return std::make_unique<AccessArrElementAST>(identifierToken, identifierToken.getIdentifierStr(), std::move(Indxs));
   }
   return std::make_unique<VariableASTnode>(identifierToken, identifierToken.getIdentifierStr());
 }
@@ -1069,7 +1132,6 @@ static std::unique_ptr<ASTnode> ParseEqualityExpr() {
   }
   return equalityExpr;
 }
-
 
 /*
   and_expr ::= eq_expr and_expr'
@@ -1250,22 +1312,22 @@ static std::vector<std::unique_ptr<ParamAST>> ParseParams() {
 //      | INT_LIT | FLOAT_LIT | BOOL_LIT
 **/
 
-// expr ::= IDENT "=" expr
-//      |  rval
+// expr ::= rval expr'
+// expr' ::= "=" expr | epsilon
 static std::unique_ptr<ASTnode> ParseExper() {
-  if(CurTok.type == IDENT) {
-    TOKEN next = peekToken();
-    if(next.type == ASSIGN) {
-      TOKEN savedIdent = CurTok;
-      getNextToken();
-      getNextToken();
-      auto right = ParseExper();
-      auto parsedExpr = std::make_unique<AssignmentExprAST>(savedIdent, savedIdent.getIdentifierStr(), std::move(right));
-      return parsedExpr;
-    }
+  auto L = ParseRvalExpr();
+  if(!L) return nullptr;
+  if(CurTok.type != ASSIGN) return L;
+  if(!L->isValueLeft()) {
+    return LogError(CurTok, "left side of assignment is not an addressable memory location");
   }
+  TOKEN asnmTok = CurTok;
+  getNextToken();
 
-  return ParseRvalExpr();
+  auto R = ParseExper(); //recursion gurantees right associativity for a = b = c -> a = (b = c)
+  if(!R) return nullptr;
+  
+  return std::make_unique<AssignmentExprAST>(asnmTok, std::move(L), std::move(R));
 }
 
 // expr_stmt ::= expr ";"
@@ -1519,14 +1581,20 @@ static std::unique_ptr<VarDeclAST> ParseLocalDecl() {
       Type = PrevTok.lexeme;
       Name = CurTok.getIdentifierStr(); // save the identifier name
       auto ident = std::make_unique<VariableASTnode>(CurTok, Name);
-      local_decl = std::make_unique<VarDeclAST>(std::move(ident), Type);
+      
 
       getNextToken(); // eat 'IDENT'
+      
+      std::vector<int> dimensionsArray;
+      if(!ParseDim(dimensionsArray)) return nullptr; //if primitive type variable or syntactically correct declaration, it returns true
+
+
       if (CurTok.type != SC) {
         LogError(CurTok, "Expected ';' to end local variable declaration");
         return nullptr;
       }
       getNextToken(); // eat ';'
+      local_decl = std::make_unique<VarDeclAST>(std::move(ident), Type, std::move(dimensionsArray));
       // fprintf(stderr, "Parsed a local variable declaration\n");
     } else {
       LogError(CurTok, "expected identifier' in local variable declaration");
@@ -1605,13 +1673,23 @@ static std::unique_ptr<ASTnode> ParseDecl() {
       auto ident = std::make_unique<VariableASTnode>(CurTok, IdName);
       getNextToken(); // eat the IDENT
       if (CurTok.type ==
-          SC) {         // found ';' then this is a global variable declaration.
-        getNextToken(); // eat ;
+          SC || CurTok.type == LBOX) {         // found ';' then this is a global variable declaration.
+        
+          std::vector<int> dimensionsArray;
+          if(!ParseDim(dimensionsArray)) {
+            return nullptr;
+          }
+          if(CurTok.type != SC) {
+            LogError(CurTok, "expected ';' after global variable / array declaration");
+            return nullptr;
+          }
+
+          getNextToken(); // eat ;
         // fprintf(stderr, "Parsed a variable declaration\n");
 
         if (PrevTok.type != VOID_TOK)
           return std::make_unique<GlobVarDeclAST>(std::move(ident),
-                                                  PrevTok.lexeme);
+                                                  PrevTok.lexeme, std::move(dimensionsArray));
         else
           return LogError(PrevTok,
                           "Cannot have variable declaration with type 'void'");
@@ -2126,12 +2204,13 @@ protected:
   IDENT_TYPE VarType;
 
 */
+
+
 Value *VariableASTnode::codegen() {
-  SymbolInfo *Symbol = lookup(Name);
-  if(!Symbol) {
-    return LogErrorV(Tok, "undeclared", "The variable of the name " + Name + " has not been declared");
-  }
-  return Builder.CreateLoad(Symbol->Ty, Symbol->Storage, Name);
+  Type *ElTy = nullptr;
+  Value *address = codegenAddress(ElTy);
+  if(!address) return nullptr;
+  return Builder.CreateLoad(ElTy, address, Name);
 }
 
 
@@ -2139,20 +2218,19 @@ Value *VariableASTnode::codegen() {
 /*
 class AssignmentExprAST : public ASTnode {
   TOKEN ID;
-  std::string name;
+  std::unique_ptr<ASTnode> target;
   std::unique_ptr<ASTnode> right;
 */
 Value *AssignmentExprAST::codegen() {
-  SymbolInfo *Symbol = lookup(name);
-  // check the left side first, so the first reported error follows source order, as per coursework instructions
-  if(!Symbol) {
-    return LogErrorV(ID, "undeclared", "variable of the name " + name + " has not been declared");
-  }
-  Value *Val = right->codegen();
-  if(!Val) return nullptr;
-  Val = convertTo(Val, Symbol->Ty, ID);
-  Builder.CreateStore(Val, Symbol->Storage);
-  return Val;
+  Type *ElTy = nullptr;
+  Value *address = target->codegenAddress(ElTy);
+  if(!address) return nullptr;
+  Value *R = right->codegen();
+  if(!R) return nullptr;
+  R = convertTo(R, ElTy, ID);
+  if(!R) return nullptr;
+  Builder.CreateStore(R, address);
+  return R;
 }
 
 Value *EmptyStmtAST::codegen() {
@@ -2385,6 +2463,34 @@ Value *GlobVarDeclAST::codegen() {
   //ProgramAST only has Scope[0] open, in which declare writes
   return GlobVar;
 }
+
+Value *AccessArrElementAST::codegen() {
+
+  return nullptr;
+}
+
+//caller needs type and address returned -> returns Value *address, and writes the type into the passed arg
+Value *AccessArrElementAST::codegenAddress(llvm::Type *&ElTy) {
+  
+  return nullptr;
+}
+
+Value *VariableASTnode::codegenAddress(llvm::Type *&ElTy) {
+  
+  return nullptr;
+}
+
+//builds arrayType (LLVM) for passed type and dimensions, starting at the innermost dimension
+static llvm::Type *arrayTypeHelper(llvm::Type *Type, const std::vector<int> &dimensions) {
+  llvm::Type *finalType = Type;
+  if(dimensions.size() == 0) return finalType;
+  for(int i = dimensions.size() - 1; i >= 0; i--) {
+    finalType = ArrayType::get(finalType, dimensions[i]);
+  }
+  return finalType;
+}
+
+
 
 //===----------------------------------------------------------------------===//
 // AST Printer
