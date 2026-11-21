@@ -10,15 +10,20 @@ Program
       Variable Declaration: float term
       Variable Declaration: float eps
       Variable Declaration: float alt
-      Assignment: eps
+      Assignment
+        Variable: eps
         FloatLiteral: 0.000001
-      Assignment: n
+      Assignment
+        Variable: n
         FloatLiteral: 1.000000
-      Assignment: cos
+      Assignment
+        Variable: cos
         FloatLiteral: 1.000000
-      Assignment: term
+      Assignment
+        Variable: term
         FloatLiteral: 1.000000
-      Assignment: alt
+      Assignment
+        Variable: alt
         Un Operator: -
           FloatLiteral: 1.000000
       While
@@ -26,7 +31,8 @@ Program
           Variable: term
           Variable: eps
         Block
-          Assignment: term
+          Assignment
+            Variable: term
             Bin Operator: /
               Bin Operator: /
                 Bin Operator: *
@@ -38,16 +44,19 @@ Program
               Bin Operator: +
                 Variable: n
                 IntLiteral: 1
-          Assignment: cos
+          Assignment
+            Variable: cos
             Bin Operator: +
               Variable: cos
               Bin Operator: *
                 Variable: alt
                 Variable: term
-          Assignment: alt
+          Assignment
+            Variable: alt
             Un Operator: -
               Variable: alt
-          Assignment: n
+          Assignment
+            Variable: n
             Bin Operator: +
               Variable: n
               IntLiteral: 2

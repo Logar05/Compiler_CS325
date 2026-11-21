@@ -39,7 +39,8 @@ Legenda vrste pomoči:
 | 2026-11-02 | `mccomp.cpp`: `operator<<(raw_ostream&, const ASTnode&)` | iz navodil 1.3, prirejen na `to_string(0)` | ☐ |
 | 2026-11-02 | `mccomp.cpp`: `main()` | gradnja `Root` in `llvm::outs() << *Root` | ☐ |
 | 2026-11-02 | `mccomp.cpp`: parser | zakomentirani debug `fprintf` (17×) in `else` v `ParseDecl` | ☐ |
-| 2026-10-31–11-02 | `customTests/` (vse) | testi, `run_tests.sh`, `tools/make_expr_harness.py` | testi niso del compilerja; omeni v poročilu kot testno orodje |
+| 2026-11-21 | `mccomp.cpp`: `to_string` v `VarDeclAST`, `GlobVarDeclAST`, `AssignmentExprAST` | samo polepšan izpis (odvečen presledek, prazna vrstica, dimenzije globalnih polj); označeno `[AI-assisted: Claude]` | ☐ |
+| 2026-10-31–11-21 | `customTests/` (vse, vključno z `arrays/`) | testi, `run_tests.sh`, `tools/make_expr_harness.py` | testi niso del compilerja; omeni v poročilu kot testno orodje |
 
 ## Osnutek izjave za poročilo
 (Posodobi na koncu glede na zgornje vnose.)

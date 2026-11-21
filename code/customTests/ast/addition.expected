@@ -7,7 +7,8 @@ Program
       Parameter: int m
     Block
       Variable Declaration: int result
-      Assignment: result
+      Assignment
+        Variable: result
         Bin Operator: +
           Variable: n
           Variable: m

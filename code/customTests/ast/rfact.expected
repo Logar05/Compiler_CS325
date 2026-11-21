@@ -4,14 +4,16 @@ Program
       Parameter: int n
     Block
       Variable Declaration: int result
-      Assignment: result
+      Assignment
+        Variable: result
         IntLiteral: 0
       If
         Bin Operator: >=
           Variable: n
           IntLiteral: 1
         Block
-          Assignment: result
+          Assignment
+            Variable: result
             Bin Operator: *
               Variable: n
               Function Call: multiplyNumbers
@@ -20,7 +22,8 @@ Program
                   IntLiteral: 1
         Else
           Block
-            Assignment: result
+            Assignment
+              Variable: result
               IntLiteral: 1
       Return
         Variable: result

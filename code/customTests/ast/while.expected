@@ -9,11 +9,13 @@ Program
       Parameter: int n
     Block
       Variable Declaration: int result
-      Assignment: test
+      Assignment
+        Variable: test
         Bin Operator: +
           IntLiteral: 11
           IntLiteral: 1
-      Assignment: result
+      Assignment
+        Variable: result
         IntLiteral: 0
       Function Call: print_int
         Variable: test
@@ -21,7 +23,8 @@ Program
         Bin Operator: <
           Variable: result
           IntLiteral: 10
-        Assignment: result
+        Assignment
+          Variable: result
           Bin Operator: +
             Variable: result
             IntLiteral: 1

@@ -18,6 +18,7 @@ neuspešnih testov (exit 1).
 | `programs/` | `extern`, parametri funkcij | pravi `mccomp`: vrstice `Function Prototype`/`Parameter` iz AST + exit code |
 | `stmts/` | stavki, bloki, lokalne deklaracije, napake na najvišji ravni | pravi `mccomp`: exit code in lokacija napake |
 | `ast/` | celoten izpis AST | pravi `mccomp`: primerjava z golden datoteko |
+| `arrays/` | polja (Part 3): izvajanje in napake | pravi `mccomp` + `clang++` z driverjem |
 
 ## expr/
 
@@ -53,3 +54,10 @@ kliče samo `ParseExper()` in izpiše drevo v eni vrstici.
 Golden datoteke so bile ustvarjene iz izpisa compilerja in nato ročno
 preverjene proti izvorni kodi (addition, unary, palindrome, coverage). Ko se
 format izpisa AST namerno spremeni, jih ponovno ustvari in **preglej diff**.
+
+## arrays/
+
+- `run_<ime>.c` + `run_<ime>.cpp` (driver) + `run_<ime>.expected` (stdout
+  izvajanja): program se prevede z `mccomp`, poveže z driverjem in požene
+- `err_<ime>.c` + `err_<ime>.expected` – `EXIT 2 @vrstica:stolpec` (prva
+  napaka; preveri se lokacija, besedilo sporočila pa ročno)

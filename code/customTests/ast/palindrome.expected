@@ -7,28 +7,34 @@ Program
       Variable Declaration: int rev
       Variable Declaration: int rmndr
       Variable Declaration: bool result
-      Assignment: rev
+      Assignment
+        Variable: rev
         IntLiteral: 0
-      Assignment: result
+      Assignment
+        Variable: result
         BoolLiteral: false
-      Assignment: t
+      Assignment
+        Variable: t
         Variable: number
       While
         Bin Operator: >
           Variable: number
           IntLiteral: 0
         Block
-          Assignment: rmndr
+          Assignment
+            Variable: rmndr
             Bin Operator: %
               Variable: number
               IntLiteral: 10
-          Assignment: rev
+          Assignment
+            Variable: rev
             Bin Operator: +
               Bin Operator: *
                 Variable: rev
                 IntLiteral: 10
               Variable: rmndr
-          Assignment: number
+          Assignment
+            Variable: number
             Bin Operator: /
               Variable: number
               IntLiteral: 10
@@ -37,11 +43,13 @@ Program
           Variable: t
           Variable: rev
         Block
-          Assignment: result
+          Assignment
+            Variable: result
             BoolLiteral: true
         Else
           Block
-            Assignment: result
+            Assignment
+              Variable: result
               BoolLiteral: false
       Return
         Variable: result

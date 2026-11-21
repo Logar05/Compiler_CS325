@@ -10,30 +10,36 @@ Program
     Block
       Variable Declaration: float result
       Variable Declaration: float sum
-      Assignment: sum
+      Assignment
+        Variable: sum
         FloatLiteral: 0.000000
-      Assignment: result
+      Assignment
+        Variable: result
         Bin Operator: +
           Variable: n
           Variable: m
       Function Call: print_float
         Variable: result
-      Assignment: sum
+      Assignment
+        Variable: sum
         Bin Operator: +
           Variable: sum
           Variable: result
-      Assignment: result
+      Assignment
+        Variable: result
         Bin Operator: +
           Variable: n
           Un Operator: -
             Variable: m
       Function Call: print_float
         Variable: result
-      Assignment: sum
+      Assignment
+        Variable: sum
         Bin Operator: +
           Variable: sum
           Variable: result
-      Assignment: result
+      Assignment
+        Variable: result
         Bin Operator: +
           Variable: n
           Un Operator: -
@@ -41,11 +47,13 @@ Program
               Variable: m
       Function Call: print_float
         Variable: result
-      Assignment: sum
+      Assignment
+        Variable: sum
         Bin Operator: +
           Variable: sum
           Variable: result
-      Assignment: result
+      Assignment
+        Variable: result
         Bin Operator: +
           Un Operator: -
             Variable: n
@@ -53,7 +61,8 @@ Program
             Variable: m
       Function Call: print_float
         Variable: result
-      Assignment: sum
+      Assignment
+        Variable: sum
         Bin Operator: +
           Variable: sum
           Variable: result

@@ -12,13 +12,17 @@ Program
       Variable Declaration: int total
       Function Call: print_int
         Variable: n
-      Assignment: first
+      Assignment
+        Variable: first
         IntLiteral: 0
-      Assignment: second
+      Assignment
+        Variable: second
         IntLiteral: 1
-      Assignment: c
+      Assignment
+        Variable: c
         IntLiteral: 1
-      Assignment: total
+      Assignment
+        Variable: total
         IntLiteral: 0
       While
         Bin Operator: <
@@ -30,25 +34,31 @@ Program
               Variable: c
               IntLiteral: 1
             Block
-              Assignment: next
+              Assignment
+                Variable: next
                 Variable: c
             Else
               Block
-                Assignment: next
+                Assignment
+                  Variable: next
                   Bin Operator: +
                     Variable: first
                     Variable: second
-                Assignment: first
+                Assignment
+                  Variable: first
                   Variable: second
-                Assignment: second
+                Assignment
+                  Variable: second
                   Variable: next
           Function Call: print_int
             Variable: next
-          Assignment: c
+          Assignment
+            Variable: c
             Bin Operator: +
               Variable: c
               IntLiteral: 1
-          Assignment: total
+          Assignment
+            Variable: total
             Bin Operator: +
               Variable: total
               Variable: next

@@ -5,11 +5,14 @@ Program
       Variable Declaration: bool flag
       Variable Declaration: float PI
       Variable Declaration: int i
-      Assignment: flag
+      Assignment
+        Variable: flag
         BoolLiteral: true
-      Assignment: PI
+      Assignment
+        Variable: PI
         FloatLiteral: 3.000000
-      Assignment: i
+      Assignment
+        Variable: i
         IntLiteral: 2
       While
         Bin Operator: <
@@ -19,7 +22,8 @@ Program
           If
             Variable: flag
             Block
-              Assignment: PI
+              Assignment
+                Variable: PI
                 Bin Operator: +
                   Variable: PI
                   Bin Operator: /
@@ -35,7 +39,8 @@ Program
                         IntLiteral: 2
             Else
               Block
-                Assignment: PI
+                Assignment
+                  Variable: PI
                   Bin Operator: -
                     Variable: PI
                     Bin Operator: /
@@ -49,10 +54,12 @@ Program
                         Bin Operator: +
                           Variable: i
                           IntLiteral: 2
-          Assignment: flag
+          Assignment
+            Variable: flag
             Un Operator: !
               Variable: flag
-          Assignment: i
+          Assignment
+            Variable: i
             Bin Operator: +
               Variable: i
               IntLiteral: 2

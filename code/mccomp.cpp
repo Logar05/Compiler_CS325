@@ -567,7 +567,10 @@ public:
     for(int i = 0; i < ArrayDimensions.size(); i++) {
       dimensionsString = dimensionsString + "[" + std::to_string(ArrayDimensions[i]) + "]";
     }
-    return indentString(depth) + "Variable Declaration: " + Type + " " + Var->getName() + " " + dimensionsString + "\n";
+    //yes I asked claude code to clean up AST print out because I want to go to sleep
+    // [AI-assisted: Claude] output tidy-up: space before dimensions only for arrays (no trailing space for scalars)
+    if(!dimensionsString.empty()) dimensionsString = " " + dimensionsString;
+    return indentString(depth) + "Variable Declaration: " + Type + " " + Var->getName() + dimensionsString + "\n";
   }
 };
 
@@ -583,7 +586,13 @@ public:
   virtual Value *codegen() override;
   const std::string &getName() const { return Var->getName(); }
   std::string to_string(int depth) const override {
-    return indentString(depth) + "Global Variable Declaration: " + Type + " " + Var->getName() + "\n";
+    // [AI-assisted: Claude] output tidy-up: print dimensions for global arrays, same format as VarDeclAST
+    std::string dimensionsString;
+    for(int i = 0; i < ArrayDimensions.size(); i++) {
+      dimensionsString = dimensionsString + "[" + std::to_string(ArrayDimensions[i]) + "]";
+    }
+    if(!dimensionsString.empty()) dimensionsString = " " + dimensionsString;
+    return indentString(depth) + "Global Variable Declaration: " + Type + " " + Var->getName() + dimensionsString + "\n";
   }
 };
 
@@ -654,7 +663,8 @@ class AssignmentExprAST : public ASTnode {
   virtual Value *codegen() override;
   AssignmentExprAST(TOKEN ident, std::unique_ptr<ASTnode> target, std::unique_ptr<ASTnode> desna) : ID(ident), target(std::move(target)), right(std::move(desna)) {}  
   std::string to_string(int depth) const override {
-    return indentString(depth) + "Assignment: " + "\n" + target->to_string(depth + 1) + "\n" + right->to_string(depth + 1);
+    // [AI-assisted: Claude] output tidy-up: removed empty ": " label and the extra blank line after the target
+    return indentString(depth) + "Assignment\n" + target->to_string(depth + 1) + right->to_string(depth + 1);
   }
 };
 
@@ -1907,8 +1917,10 @@ static Type *getLLVMType(std::string stringOfType) {
 //===============================================================
 //symbol table struct
 struct SymbolInfo {
-  Value *Storage; //address for symbol (AllocaInst* or GlobalVariable*)
+  Value *Storage; //address for symbol (AllocaInst* or GlobalVariable*) //Type of an ELEMENT, even if the variable is array
   Type *Ty; //LLVM type of symbol, because in LLVM, a pointer ptr is typeless, hence the Builder doesnt know what is actually stored in memory
+  std::vector<int> Dimensions = {}; //Dimensions vector is empty in case of a scalar variable, so previous implementation still works 
+  bool isArr() { if(Dimensions.empty()) return false; return true; };
 };
 
 //Symbol table stack, using a vector to implement layered scopes structure
@@ -2176,6 +2188,27 @@ Value *ProgramAST::codegen() {
   return nullptr;
 }
 
+//builds arrayType (LLVM) for passed type and dimensions, starting at the innermost dimension
+static llvm::Type *arrayTypeHelper(llvm::Type *Type, const std::vector<int> &dimensions) {
+  llvm::Type *finalType = Type;
+  if(dimensions.size() == 0) return finalType;
+  for(int i = dimensions.size() - 1; i >= 0; i--) {
+    finalType = ArrayType::get(finalType, dimensions[i]);
+  }
+  return finalType;
+}
+
+static void isValidArray(TOKEN tok, const std::string &name, llvm::Type *ElTy, std::vector<int> &Dimensions) {
+  if(Dimensions.empty()) return;
+  if(!(ElTy->isFloatTy() || ElTy->isFloatingPointTy() || ElTy->isIntegerTy(32))) LogErrorV(tok, "type", "Only valid types of arrays are int and float. Array " + name + " is of neither type");
+  if(Dimensions.size() > 3) {
+    LogErrorV(tok, "array dimensions", "Arrays can only be at most 3 dimensional. Array " + name + " has a wrong amount of dimensions");
+  }
+  for(int i = 0; i < Dimensions.size(); i++) {
+    if(Dimensions[i] <= 0) LogErrorV(tok, "array dimension", "Arrays must have positive dimensions");
+  }
+}
+
 
 //reserve memory for a variable and inputs it into current scope
 /*
@@ -2185,13 +2218,15 @@ class VarDeclAST : public DeclAST {
 */
 Value *VarDeclAST::codegen() {
   Function *CurFunc = Builder.GetInsertBlock()->getParent();
-  llvm::Type *VariableType =getLLVMType(Type);
-  AllocaInst *memSlot = CreateEntryBlockAlloca(CurFunc, getName(), VariableType);
-  if(!declare(Var->getName(), {memSlot, VariableType})) {
+  llvm::Type *VariableType =getLLVMType(Type); //also element type for arrays
+  isValidArray(Var->getToken(), getName(), VariableType, ArrayDimensions);
+  llvm::Type *typeToAllocate = arrayTypeHelper(VariableType, ArrayDimensions); //remains the same for primitive, array type from helper functions for correct Allocation
+  AllocaInst *memSlot = CreateEntryBlockAlloca(CurFunc, getName(), typeToAllocate);
+  if(!declare(Var->getName(), {memSlot, VariableType, ArrayDimensions})) {
     return LogErrorV(Var->getToken(), "scope", "variable of name " + Var->getName() + " has already been declared in this scope");
   }
   //initial value to avoid indeterminant values
-  Builder.CreateStore(Constant::getNullValue(VariableType), memSlot);
+  Builder.CreateStore(Constant::getNullValue(typeToAllocate), memSlot);
   return memSlot; 
 }
 
@@ -2205,6 +2240,13 @@ protected:
 
 */
 
+Value *VariableASTnode::codegenAddress(llvm::Type *&ElTy) {
+  SymbolInfo *S = lookup(Name);
+  if(!S) return LogErrorV(Tok, "undeclared", "Variable of the name " + Name + " has not been declared");
+  if(S->isArr()) return LogErrorV(Tok, "invalid array use", "array must be used with indexes");
+  ElTy = S->Ty;
+  return S->Storage;
+}
 
 Value *VariableASTnode::codegen() {
   Type *ElTy = nullptr;
@@ -2439,7 +2481,7 @@ Value *ArgsAST::codegen() {
   Function *CalleeFunc = TheModule->getFunction(Callee);
   if(!CalleeFunc) return LogErrorV(Tok, "undeclared", "Function of the name " + Callee + " has not been declared");
   if(CalleeFunc->arg_size() != ArgsList.size()) return LogErrorV(Tok, "arity", "Argument count not matching the function of the name " 
-  + Callee + " which expects " + to_string(CalleeFunc->arg_size()) + " and got passed " + to_string(ArgsList.size()));
+  + Callee + " which expects " + std::to_string(CalleeFunc->arg_size()) + " and got passed " + std::to_string(ArgsList.size()));
   for(int i = 0; i < ArgsList.size(); i++) {
     Value *arg = ArgsList[i]->codegen();
     if(!arg) return nullptr;
@@ -2453,42 +2495,66 @@ Value *ArgsAST::codegen() {
 class GlobVarDeclAST : public DeclAST {
   std::unique_ptr<VariableASTnode> Var;
   std::string Type;
+  std::vector<int> ArrayDimensions;
 */
 Value *GlobVarDeclAST::codegen() {
   llvm::Type *GlobVarType = getLLVMType(Type);
-  GlobalVariable *GlobVar = new GlobalVariable(*TheModule, GlobVarType, false, GlobalValue::ExternalLinkage, Constant::getNullValue(GlobVarType), getName());
-  if(!declare(getName(), {GlobVar, GlobVarType})) {
+  isValidArray(Var->getToken(), Var->getName(), GlobVarType, ArrayDimensions);
+  llvm::Type *typeToAllocate = arrayTypeHelper(GlobVarType, ArrayDimensions);
+  GlobalVariable *GlobVar = new GlobalVariable(*TheModule, typeToAllocate, false, GlobalValue::ExternalLinkage, Constant::getNullValue(typeToAllocate), getName());
+
+  if(!declare(getName(), {GlobVar, GlobVarType, ArrayDimensions})) {
     return LogErrorV(Var->getToken(), "scope", "global variable of the name " + getName() + " has already been defined in the global scope");
   }
   //ProgramAST only has Scope[0] open, in which declare writes
   return GlobVar;
 }
 
-Value *AccessArrElementAST::codegen() {
-
-  return nullptr;
+Value *AddressOfElement(SymbolInfo *S, std::vector<Value *> &Indices, TOKEN tok) {
+  std::vector<Value *> convertedIndices;
+  convertedIndices.push_back(ConstantInt::get(Type::getInt32Ty(TheContext), 0));
+  for(int i = 0; i < Indices.size(); i++) {
+    auto indexToAdd = convertTo(Indices[i], Type::getInt32Ty(TheContext), tok);
+    convertedIndices.push_back(indexToAdd);
+  }
+  llvm::Type *typeGep = arrayTypeHelper(S->Ty, S->Dimensions);
+  //S->Storage == base address
+  return Builder.CreateGEP(typeGep, S->Storage, convertedIndices, "pointerToElementInArray");
 }
+
+/*
+class AccessArrElementAST : public ASTnode {
+  TOKEN Tok;
+  std::string Name;
+  std::vector<std::unique_ptr<ASTnode>> Indicies;
+*/
 
 //caller needs type and address returned -> returns Value *address, and writes the type into the passed arg
 Value *AccessArrElementAST::codegenAddress(llvm::Type *&ElTy) {
-  
-  return nullptr;
-}
-
-Value *VariableASTnode::codegenAddress(llvm::Type *&ElTy) {
-  
-  return nullptr;
-}
-
-//builds arrayType (LLVM) for passed type and dimensions, starting at the innermost dimension
-static llvm::Type *arrayTypeHelper(llvm::Type *Type, const std::vector<int> &dimensions) {
-  llvm::Type *finalType = Type;
-  if(dimensions.size() == 0) return finalType;
-  for(int i = dimensions.size() - 1; i >= 0; i--) {
-    finalType = ArrayType::get(finalType, dimensions[i]);
+  SymbolInfo *S = lookup(Name);
+  if(!S) return LogErrorV(Tok, "undeclared", "variable of the name " + Name + " has not been declared");
+  if(!S->isArr()) return LogErrorV(Tok, "invalid array use", Name + " cannot be indexed");
+  if(Indicies.size() != S->Dimensions.size()) return LogErrorV(Tok, "array dimension", "the amount of passed indices does not match the dimensions of " + Name + " array");
+  std::vector<Value *> passedIndices;
+  for(int i = 0; i < Indicies.size(); i++) {
+    Value *value = Indicies[i]->codegen();
+    if(!value) return nullptr;
+    passedIndices.push_back(value);
   }
-  return finalType;
+  ElTy = S->Ty;
+  Value *addressOfElement = AddressOfElement(S, passedIndices, Tok);
+  return addressOfElement;
 }
+
+
+Value *AccessArrElementAST::codegen() {
+  llvm::Type *TypeOfElement = nullptr;
+  Value *addressOfElement = codegenAddress(TypeOfElement);
+  if(!addressOfElement) return nullptr;
+  return Builder.CreateLoad(TypeOfElement, addressOfElement, Name);
+}
+
+
 
 
 

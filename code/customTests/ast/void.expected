@@ -5,7 +5,8 @@ Program
     Function Prototype: void Void
     Block
       Variable Declaration: int result
-      Assignment: result
+      Assignment
+        Variable: result
         IntLiteral: 0
       Function Call: print_int
         Variable: result
@@ -14,7 +15,8 @@ Program
           Variable: result
           IntLiteral: 10
         Block
-          Assignment: result
+          Assignment
+            Variable: result
             Bin Operator: +
               Variable: result
               IntLiteral: 1

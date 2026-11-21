@@ -6,14 +6,16 @@ Program
       Parameter: int n
     Block
       Variable Declaration: int result
-      Assignment: result
+      Assignment
+        Variable: result
         IntLiteral: 0
       If
         Bin Operator: !=
           Variable: n
           IntLiteral: 0
         Block
-          Assignment: result
+          Assignment
+            Variable: result
             Bin Operator: +
               Variable: n
               Function Call: addNumbers
@@ -22,7 +24,8 @@ Program
                   IntLiteral: 1
         Else
           Block
-            Assignment: result
+            Assignment
+              Variable: result
               Variable: n
       Function Call: print_int
         Variable: result

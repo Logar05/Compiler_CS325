@@ -9,11 +9,14 @@ Program
     Block
       Variable Declaration: bool c
       Empty Statement
-      Assignment: c
+      Assignment
+        Variable: c
         Un Operator: !
           BoolLiteral: true
-      Assignment: b
-        Assignment: a
+      Assignment
+        Variable: b
+        Assignment
+          Variable: a
           Bin Operator: -
             Un Operator: -
               Variable: a
@@ -23,7 +26,8 @@ Program
         Bin Operator: <
           Variable: a
           IntLiteral: 10
-        Assignment: a
+        Assignment
+          Variable: a
           Bin Operator: +
             Variable: a
             IntLiteral: 1
@@ -35,7 +39,8 @@ Program
         Block
           Return
             BoolLiteral: false
-      Assignment: h
+      Assignment
+        Variable: h
         FloatLiteral: 2.500000
       Function Call: print
       Return

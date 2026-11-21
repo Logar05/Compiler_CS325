@@ -7,11 +7,13 @@
 #   programs - externs/params: AST "Function Prototype"/"Parameter" lines + exit code
 #   stmts    - statements/blocks: exit code and error location
 #   ast      - full AST printout compared to golden files
+#   arrays   - run_*.c: compile + link with run_*.cpp driver, compare stdout;
+#              err_*.c: exit code 2 and location of the (first) error
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CODE="$DIR/.."
 MCCOMP="$CODE/mccomp"
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
-GROUPS_TO_RUN=${*:-expr programs stmts ast}
+GROUPS_TO_RUN=${*:-expr programs stmts ast arrays}
 total_fail=0
 
 report() { # group pass fail
@@ -84,9 +86,37 @@ run_ast() {
   report ast $pass $fail
 }
 
+run_arrays() {
+  local pass=0 fail=0
+  for f in "$DIR"/arrays/run_*.c; do
+    n=$(basename "$f" .c)
+    rm -f "$TMP/output.ll" "$TMP/$n"
+    run_mccomp "$f"; rc=$?
+    if [ $rc -ne 0 ]; then
+      fail=$((fail+1)); printf '  FAIL %-22s mccomp exit %s: %s\n' "$n" "$rc" "$(grep -i error "$TMP/err" | tail -1)"; continue
+    fi
+    if ! clang++ "$DIR/arrays/$n.cpp" "$TMP/output.ll" -o "$TMP/$n" 2>"$TMP/link"; then
+      fail=$((fail+1)); printf '  FAIL %-22s link failed: %s\n' "$n" "$(grep error "$TMP/link" | head -1)"; continue
+    fi
+    got=$("$TMP/$n")
+    if [ "$got" == "$(cat "$DIR/arrays/$n.expected")" ]; then pass=$((pass+1))
+    else fail=$((fail+1)); printf '  FAIL %s\n   got: %s\n   exp: %s\n' "$n" "$got" "$(cat "$DIR/arrays/$n.expected")"; fi
+  done
+  for f in "$DIR"/arrays/err_*.c; do
+    n=$(basename "$f" .c)
+    run_mccomp "$f"; rc=$?
+    loc=$(grep -oE '^[0-9]+:[0-9]+ ' "$TMP/err" | tail -1 | tr -d ' ')
+    got="EXIT $rc"; [ $rc -ne 0 ] && got="$got @$loc"
+    exp=$(cat "$DIR/arrays/$n.expected")
+    if [ "$got" == "$exp" ]; then pass=$((pass+1))
+    else fail=$((fail+1)); printf '  FAIL %-22s expected: %-14s got: %-14s %s\n' "$n" "$exp" "$got" "$(grep -i error "$TMP/err" | tail -1)"; fi
+  done
+  report arrays $pass $fail
+}
+
 for g in $GROUPS_TO_RUN; do
   case $g in
-    expr) run_expr ;; programs) run_programs ;; stmts) run_stmts ;; ast) run_ast ;;
+    expr) run_expr ;; programs) run_programs ;; stmts) run_stmts ;; ast) run_ast ;; arrays) run_arrays ;;
     *) echo "unknown group: $g"; exit 1 ;;
   esac
 done
