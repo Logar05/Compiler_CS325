@@ -444,6 +444,8 @@ public:
   //return the address for load operations, differentiates between primitive data types and arrays using GEP
   virtual Value *codegenAddress(llvm::Type *&ElTy)  { return nullptr; }
   virtual ~ASTnode() {}
+  //address of an array as a function argument, is nullptr for anything other than array name, only overloaded in VariableASTnode
+  virtual Value *arrayAsFunctionArgumentCodegen(llvm::Type *&ElTy, std::vector<int> &Dims) { return nullptr; }
   virtual Value *codegen() { return nullptr; };
   virtual std::string to_string(int depth) const { return ""; };
 };
@@ -509,6 +511,7 @@ public:
   const TOKEN &getToken() const { return Tok; }
   Value *codegenAddress(llvm::Type *&ElTy) override;
   bool isValueLeft() const override { return true; }
+  Value *arrayAsFunctionArgumentCodegen(llvm::Type *&ElTy, std::vector<int> &Dims) override;
   const std::string &getName() const { return Name; }
   const std::string &getType() const { return Tok.lexeme; }
   const IDENT_TYPE getVarType() const { return VarType; }
@@ -522,15 +525,21 @@ class ParamAST {
   TOKEN Tok;
   std::string Name;
   std::string Type;
+  std::vector<int> ArrayDimensions;
 
 public:
-  ParamAST(TOKEN tok, const std::string &name, const std::string &type)
-      : Tok(tok), Name(name), Type(type) {}
+  ParamAST(TOKEN tok, const std::string &name, const std::string &type, std::vector<int> dimensions = {})
+      : Tok(tok), Name(name), Type(type), ArrayDimensions(std::move(dimensions)) {}
   const std::string &getName() const { return Name; }
   const std::string &getType() const { return Type; }
   const TOKEN &getToken() const { return Tok; }
+  const std::vector<int> &getDimensions() { return ArrayDimensions; }
   std::string to_string(int depth) const {
-    return indentString(depth) + "Parameter: " + Type + " " + Name + "\n";
+    std::string dimensionsString;
+    for(int i = 0; i < ArrayDimensions.size(); i++) {
+      dimensionsString = dimensionsString + "[" + std::to_string(ArrayDimensions[i]) + "]";
+    }
+    return indentString(depth) + "Parameter: " + Type + " " + Name + dimensionsString + "\n";
   }
 };
 
@@ -595,6 +604,8 @@ public:
     return indentString(depth) + "Global Variable Declaration: " + Type + " " + Var->getName() + dimensionsString + "\n";
   }
 };
+
+static void isValidArray(TOKEN tok, const std::string &name, llvm::Type *ElTy, const std::vector<int> &Dimensions);
 
 /// FunctionPrototypeAST - Class for a function declaration's signature
 class FunctionPrototypeAST {
@@ -1244,8 +1255,9 @@ static std::unique_ptr<ParamAST> ParseParam() {
   std::string Name = CurTok.getIdentifierStr();
   TOKEN paramToken = CurTok;
   getNextToken();
-
-  auto P = std::make_unique<ParamAST>(paramToken, Name, Type);
+  std::vector<int> dimensions;
+  if(!ParseDim(dimensions)) return nullptr;
+  auto P = std::make_unique<ParamAST>(paramToken, Name, Type, std::move(dimensions));
 
   return P;
 }
@@ -1920,8 +1932,20 @@ struct SymbolInfo {
   Value *Storage; //address for symbol (AllocaInst* or GlobalVariable*) //Type of an ELEMENT, even if the variable is array
   Type *Ty; //LLVM type of symbol, because in LLVM, a pointer ptr is typeless, hence the Builder doesnt know what is actually stored in memory
   std::vector<int> Dimensions = {}; //Dimensions vector is empty in case of a scalar variable, so previous implementation still works 
+  bool arrayParameterFlag = false;
   bool isArr() { if(Dimensions.empty()) return false; return true; };
 };
+
+struct ParameterInfo {
+  llvm::Type *ElTy;
+  std::vector<int> Dimensions;
+};
+static std::map<std::string, std::vector<ParameterInfo>> funcParameters;
+
+static bool matchingParameters(const ParameterInfo &first, const ParameterInfo &second) {
+  if(first.ElTy == second.ElTy && first.Dimensions == second.Dimensions) return true;
+  return false;
+}
 
 //Symbol table stack, using a vector to implement layered scopes structure
 //Scopes.back() is current scope, Scopes[0] are global variables
@@ -2032,14 +2056,22 @@ Value *BoolASTnode::codegen() {
 
 
 
-
+static void isValidArray(TOKEN tok, const std::string &name, llvm::Type *ElTy, const std::vector<int> &Dimensions);
 
 
 //std::vector<std::unique_ptr<ParamAST>> Params; // vector of parameters
 Function *FunctionPrototypeAST::codegen() {
   std::vector<llvm::Type*> parameterTypes; //Type * shadowed by string Type in FPAST class
+  std::vector<ParameterInfo> paramInfo;
   for(int i = 0; i < Params.size(); i++) {
-    parameterTypes.push_back(getLLVMType(Params[i]->getType()));
+    llvm::Type *ElTy = getLLVMType(Params[i]->getType());
+    const std::vector<int> &dimensions = Params[i]->getDimensions();
+    //is an array parameter
+    if(!dimensions.empty()) {
+      isValidArray(Params[i]->getToken(), Params[i]->getName(), ElTy, dimensions);
+      parameterTypes.push_back(Builder.getPtrTy());
+    } else parameterTypes.push_back(ElTy);
+    paramInfo.push_back({ElTy, dimensions});
   }
 
   //return type, parameters, constant number of parameters
@@ -2052,10 +2084,20 @@ Function *FunctionPrototypeAST::codegen() {
       LogErrorV(Tok, "type", "Conflicting function declaration of the function " + Name);
       return nullptr; //cant return LogErrorV, Function * != Value *
     }
+    const std::vector<ParameterInfo> &takenParams = funcParameters[Name];
+    for(int i = 0; i < takenParams.size(); i++) {
+      //both vectors same lenght, as both functions are of the same FunctionType
+      if(!matchingParameters(paramInfo[i], takenParams[i])) {
+        LogErrorV(Params[i]->getToken(), "type", "conflicting declaration in " + Name + ", parameter " + Params[i]->getName());
+        return nullptr;
+      }
+    }
     return taken;
   }
   
   Function *Func = Function::Create(FunType, Function::ExternalLinkage, Name, TheModule.get());
+
+  funcParameters[Name] = paramInfo; 
 
   int index = 0;
   //argument naming for .ll readability
@@ -2142,10 +2184,18 @@ Value *FunctionDeclAST::codegen() {
     const std::string &parameterName = Proto->getParams()[index]->getName();
     AllocaInst *loc = CreateEntryBlockAlloca(Func, parameterName, a.getType());
     Builder.CreateStore(&a, loc);
-    if(!declare(parameterName, {loc, a.getType()})) {
-      //parameterName from Prototype, not Argument.getName(), if the function has already been declared, it still holds old variable names
-      return LogErrorV(Proto->getParams()[index]->getToken(), "scope", "parameter name duplicated: " + parameterName);
+
+    const std::vector<int> &dimensions = Proto->getParams()[index]->getDimensions();
+    if(!dimensions.empty()) {
+      llvm::Type *ElTy = getLLVMType(Proto->getParams()[index]->getType());
+      if(!declare(parameterName, {loc, ElTy, dimensions, true})) return LogErrorV(Proto->getParams()[index]->getToken(), "scope", "parameter name duplicated: " + parameterName);
+    } else {
+        if(!declare(parameterName, {loc, a.getType()})) {
+        //parameterName from Prototype, not Argument.getName(), if the function has already been declared, it still holds old variable names
+        return LogErrorV(Proto->getParams()[index]->getToken(), "scope", "parameter name duplicated: " + parameterName);
+      }
     }
+    
     index++;
   }
   isFunctionBody = true;
@@ -2198,7 +2248,7 @@ static llvm::Type *arrayTypeHelper(llvm::Type *Type, const std::vector<int> &dim
   return finalType;
 }
 
-static void isValidArray(TOKEN tok, const std::string &name, llvm::Type *ElTy, std::vector<int> &Dimensions) {
+static void isValidArray(TOKEN tok, const std::string &name, llvm::Type *ElTy, const std::vector<int> &Dimensions) {
   if(Dimensions.empty()) return;
   if(!(ElTy->isFloatTy() || ElTy->isFloatingPointTy() || ElTy->isIntegerTy(32))) LogErrorV(tok, "type", "Only valid types of arrays are int and float. Array " + name + " is of neither type");
   if(Dimensions.size() > 3) {
@@ -2469,27 +2519,7 @@ Value *WhileExprAST::codegen() {
   return nullptr;
 }
 
-//generate function call and check call to declaration compatibility
-/*
-class ArgsAST : public ASTnode {
-  TOKEN Tok;
-  std::string Callee;
-  std::vector<std::unique_ptr<ASTnode>> ArgsList;
-*/
-Value *ArgsAST::codegen() {
-  std::vector<Value *> args;
-  Function *CalleeFunc = TheModule->getFunction(Callee);
-  if(!CalleeFunc) return LogErrorV(Tok, "undeclared", "Function of the name " + Callee + " has not been declared");
-  if(CalleeFunc->arg_size() != ArgsList.size()) return LogErrorV(Tok, "arity", "Argument count not matching the function of the name " 
-  + Callee + " which expects " + std::to_string(CalleeFunc->arg_size()) + " and got passed " + std::to_string(ArgsList.size()));
-  for(int i = 0; i < ArgsList.size(); i++) {
-    Value *arg = ArgsList[i]->codegen();
-    if(!arg) return nullptr;
-    arg = convertTo(arg, CalleeFunc->getArg(i)->getType(), Tok);
-    args.push_back(arg);
-  }
-  return Builder.CreateCall(CalleeFunc, args);
-}
+
 
 /*
 class GlobVarDeclAST : public DeclAST {
@@ -2510,7 +2540,15 @@ Value *GlobVarDeclAST::codegen() {
   return GlobVar;
 }
 
-Value *AddressOfElement(SymbolInfo *S, std::vector<Value *> &Indices, TOKEN tok) {
+static Value *getBaseArrayAddress(SymbolInfo *S, const std::string &name) {
+  //if the array is a parameter, the base address is stored inside the parameters allocation, so we return Load
+  if(S->arrayParameterFlag) return Builder.CreateLoad(Builder.getPtrTy(), S->Storage, name + "ptr");
+  return S->Storage; //else just return the memory location normally
+}
+
+
+
+Value *AddressOfElement(SymbolInfo *S, std::vector<Value *> &Indices, TOKEN tok, const std::string &name) {
   std::vector<Value *> convertedIndices;
   convertedIndices.push_back(ConstantInt::get(Type::getInt32Ty(TheContext), 0));
   for(int i = 0; i < Indices.size(); i++) {
@@ -2519,7 +2557,8 @@ Value *AddressOfElement(SymbolInfo *S, std::vector<Value *> &Indices, TOKEN tok)
   }
   llvm::Type *typeGep = arrayTypeHelper(S->Ty, S->Dimensions);
   //S->Storage == base address
-  return Builder.CreateGEP(typeGep, S->Storage, convertedIndices, "pointerToElementInArray");
+  Value *ArrayBaseAddress = getBaseArrayAddress(S, name);
+  return Builder.CreateGEP(typeGep, ArrayBaseAddress, convertedIndices, "pointerToElementInArray");
 }
 
 /*
@@ -2542,7 +2581,7 @@ Value *AccessArrElementAST::codegenAddress(llvm::Type *&ElTy) {
     passedIndices.push_back(value);
   }
   ElTy = S->Ty;
-  Value *addressOfElement = AddressOfElement(S, passedIndices, Tok);
+  Value *addressOfElement = AddressOfElement(S, passedIndices, Tok, Name);
   return addressOfElement;
 }
 
@@ -2554,6 +2593,64 @@ Value *AccessArrElementAST::codegen() {
   return Builder.CreateLoad(TypeOfElement, addressOfElement, Name);
 }
 
+/*
+protected:
+  TOKEN Tok;
+  std::string Name;
+  IDENT_TYPE VarType;
+*/
+Value *VariableASTnode::arrayAsFunctionArgumentCodegen(llvm::Type *&ElTy, std::vector<int> &Dims) {
+  SymbolInfo *S = lookup(Name);
+  if(!S) return LogErrorV(Tok, "undeclared", "array with the name of " + Name + " has not been declared");
+  if(!S->isArr()) {
+    return LogErrorV(Tok, "type", "the function expected array input, but " + Name + " is not an array");
+  }
+  ElTy = S->Ty;
+  Dims = S->Dimensions;
+  return getBaseArrayAddress(S, Name);
+}
+
+//generate function call and check call to declaration compatibility
+/*
+class ArgsAST : public ASTnode {
+  TOKEN Tok;
+  std::string Callee;
+  std::vector<std::unique_ptr<ASTnode>> ArgsList;
+*/
+Value *ArgsAST::codegen() {
+  std::vector<Value *> args;
+  Function *CalleeFunc = TheModule->getFunction(Callee);
+  if(!CalleeFunc) return LogErrorV(Tok, "undeclared", "Function of the name " + Callee + " has not been declared");
+  if(CalleeFunc->arg_size() != ArgsList.size()) return LogErrorV(Tok, "arity", "Argument count not matching the function of the name " 
+  + Callee + " which expects " + std::to_string(CalleeFunc->arg_size()) + " and got passed " + std::to_string(ArgsList.size()));
+  for(int i = 0; i < ArgsList.size(); i++) {
+    llvm::Type *ParameterType = CalleeFunc->getArg(i)->getType();
+    Value *argument;
+    if(ParameterType->isPointerTy()) {
+      llvm::Type *argumentElementType = nullptr;
+      std::vector<int> argumentDimensions;
+
+      argument = ArgsList[i]->arrayAsFunctionArgumentCodegen(argumentElementType, argumentDimensions);
+
+      if(!argument) return LogErrorV(Tok, "type", "argument at 0 indexed position " + std::to_string(i) + " must be an array");
+      const ParameterInfo &requiredParameters = funcParameters.find(Callee)->second[i];
+      if(!matchingParameters(requiredParameters, {argumentElementType, argumentDimensions})) return LogErrorV(Tok, "type", "argument at index " + std::to_string(i) + " of " + Callee + " is of a wrong array type");
+    } else {
+      argument = ArgsList[i]->codegen();
+      if(!argument) return nullptr;
+      argument = convertTo(argument, ParameterType, Tok);
+    }
+    args.push_back(argument);
+
+    /*
+    Value *arg = ArgsList[i]->codegen();
+    if(!arg) return nullptr;
+    arg = convertTo(arg, CalleeFunc->getArg(i)->getType(), Tok);
+    args.push_back(arg);
+    */
+  }
+  return Builder.CreateCall(CalleeFunc, args);
+}
 
 
 
