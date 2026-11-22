@@ -1,8 +1,10 @@
+// CS325 Coursework 2026-27, University ID: 5839901
 // [AI-assisted: Claude] Error reporting cleanup: the wording and format of the
 // syntax/semantic error messages (LogError, LogErrorV and their call sites) were
-// tidied up with Claude Code, adding the found token to syntax errors, consistent
-// error kinds (type, scope, array, call) and more context (names, types, argument
-// numbers). The checks themselves are my own; all changes were reviewed and tested by me.
+// tidied up with Claude Code, adding the found token to syntax errors, error kinds
+// (type, scope, undeclared name, arity, array dimension, invalid array use), lexical
+// errors for invalid characters and more context (names, types, argument numbers).
+//The checks themselves are my own, all changes were reviewed and tested by me.
 #include "llvm/ADT/APFloat.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/IR/BasicBlock.h"
@@ -172,6 +174,12 @@ static TOKEN returnTok(std::string lexVal, int tok_type) {
   return return_tok;
 }
 
+//lexical error for a character that is not part of MiniC, same line:column format as the other errors
+static void LexicalError(const TOKEN &tok) {
+  fprintf(stderr, "%d:%d Lexical error: invalid character '%s'\n", tok.lineNo, tok.columnNo, tok.lexeme.c_str());
+  exit(2);
+}
+
 
 
 // Read file line by line -- or look for \n and if found add 1 to line number
@@ -321,7 +329,7 @@ static TOKEN gettok() {
     } else {
       LastChar = NextChar;
       columnNo++;
-      return returnTok("&", int('&'));
+      LexicalError(returnTok("&", int('&'))); //single '&' is not a MiniC token
     }
   }
 
@@ -334,7 +342,7 @@ static TOKEN gettok() {
     } else {
       LastChar = NextChar;
       columnNo++;
-      return returnTok("|", int('|'));
+      LexicalError(returnTok("|", int('|'))); //single '|' is not a MiniC token
     }
   }
 
@@ -404,6 +412,8 @@ static TOKEN gettok() {
   std::string s(1, ThisChar);
   LastChar = getc(pFile);
   columnNo++;
+  //remaining valid single character tokens reach this point ('+', '-', '*', '%', '[', ']'), anything else is invalid
+  if(std::string("{}()[];,+-*/%<>!=").find(char(ThisChar)) == std::string::npos) LexicalError(returnTok(s, int(ThisChar)));
   return returnTok(s, int(ThisChar));
 }
 
@@ -429,12 +439,6 @@ static TOKEN getNextToken() {
 }
 
 static void putBackToken(TOKEN tok) { tok_buffer.push_front(tok); }
-
-//peekToken() function for lookahead in ParseExpr(), LL(2)
-static TOKEN peekToken() {
-  if(tok_buffer.size() == 0) tok_buffer.push_back(gettok());
-  return tok_buffer.front();
-}
 
 //Helper function for AST printout, used for indenting for cleaner output
 static std::string indentString(int depth) { 
@@ -876,7 +880,7 @@ std::unique_ptr<ASTnode> LogError(const char *Str) {
 }
 
 //LogError that returns Value *, for semantic errors
-//kinds used: type, scope, array, call
+//kinds used: type, scope, undeclared name, arity, array dimension, invalid array use
 Value *LogErrorV(TOKEN tok, const char *Str, std::string desc) {
   fprintf(stderr, "%d:%d Semantic error (%s): %s\n", tok.lineNo, tok.columnNo, Str, desc.c_str());
   exit(2);
@@ -1325,25 +1329,6 @@ static std::vector<std::unique_ptr<ParamAST>> ParseParams() {
 
   return param_list;
 }
-
-/*** TODO : Task 2 - Parser ***
-
-// args ::= arg_list
-//      |  ε
-// arg_list ::= arg_list "," expr
-//      | expr
-
-// rval ::= rval "||" rval
-//      | rval "&&" rval
-//      | rval "==" rval | rval "!=" rval
-//      | rval "<=" rval | rval "<" rval | rval ">=" rval | rval ">" rval
-//      | rval "+" rval | rval "-" rval
-//      | rval "*" rval | rval "/" rval | rval "%" rval
-//      | "-" rval | "!" rval
-//      | "(" expr ")"
-//      | IDENT | IDENT "(" args ")"
-//      | INT_LIT | FLOAT_LIT | BOOL_LIT
-**/
 
 // expr ::= rval expr'
 // expr' ::= "=" expr | epsilon
@@ -2265,12 +2250,12 @@ static llvm::Type *arrayTypeHelper(llvm::Type *Type, const std::vector<int> &dim
 
 static void isValidArray(TOKEN tok, const std::string &name, llvm::Type *ElTy, const std::vector<int> &Dimensions) {
   if(Dimensions.empty()) return;
-  if(!(ElTy->isFloatTy() || ElTy->isFloatingPointTy() || ElTy->isIntegerTy(32))) LogErrorV(tok, "array", "array " + name + " is of type " + getTypeName(ElTy) + ", only int and float arrays are allowed");
+  if(!(ElTy->isFloatTy() || ElTy->isFloatingPointTy() || ElTy->isIntegerTy(32))) LogErrorV(tok, "type", "array " + name + " is of type " + getTypeName(ElTy) + ", only int and float arrays are allowed");
   if(Dimensions.size() > 3) {
-    LogErrorV(tok, "array", "array " + name + " has " + std::to_string(Dimensions.size()) + " dimensions, at most 3 are allowed");
+    LogErrorV(tok, "array dimension", "array " + name + " has " + std::to_string(Dimensions.size()) + " dimensions, at most 3 are allowed");
   }
   for(int i = 0; i < Dimensions.size(); i++) {
-    if(Dimensions[i] <= 0) LogErrorV(tok, "array", "array " + name + " has dimension of size " + std::to_string(Dimensions[i]) + ", dimensions must be positive");
+    if(Dimensions[i] <= 0) LogErrorV(tok, "array dimension", "array " + name + " has dimension of size " + std::to_string(Dimensions[i]) + ", dimensions must be positive");
   }
 }
 
@@ -2307,8 +2292,8 @@ protected:
 
 Value *VariableASTnode::codegenAddress(llvm::Type *&ElTy) {
   SymbolInfo *S = lookup(Name);
-  if(!S) return LogErrorV(Tok, "scope", "variable " + Name + " has not been declared");
-  if(S->isArr()) return LogErrorV(Tok, "array", "array " + Name + " cannot be used as a value without indices");
+  if(!S) return LogErrorV(Tok, "undeclared name", "variable " + Name + " has not been declared");
+  if(S->isArr()) return LogErrorV(Tok, "invalid array use", "array " + Name + " cannot be used as a value without indices");
   ElTy = S->Ty;
   return S->Storage;
 }
@@ -2586,9 +2571,9 @@ class AccessArrElementAST : public ASTnode {
 //caller needs type and address returned -> returns Value *address, and writes the type into the passed arg
 Value *AccessArrElementAST::codegenAddress(llvm::Type *&ElTy) {
   SymbolInfo *S = lookup(Name);
-  if(!S) return LogErrorV(Tok, "scope", "variable " + Name + " has not been declared");
-  if(!S->isArr()) return LogErrorV(Tok, "array", Name + " is not an array and cannot be indexed");
-  if(Indicies.size() != S->Dimensions.size()) return LogErrorV(Tok, "array", "array " + Name + " has " + std::to_string(S->Dimensions.size()) + " dimension(s), got " + std::to_string(Indicies.size()) + " index(es)");
+  if(!S) return LogErrorV(Tok, "undeclared name", "variable " + Name + " has not been declared");
+  if(!S->isArr()) return LogErrorV(Tok, "invalid array use", Name + " is not an array and cannot be indexed");
+  if(Indicies.size() != S->Dimensions.size()) return LogErrorV(Tok, "array dimension", "array " + Name + " has " + std::to_string(S->Dimensions.size()) + " dimension(s), got " + std::to_string(Indicies.size()) + " index(es)");
   std::vector<Value *> passedIndices;
   for(int i = 0; i < Indicies.size(); i++) {
     Value *value = Indicies[i]->codegen();
@@ -2616,7 +2601,7 @@ protected:
 */
 Value *VariableASTnode::arrayAsFunctionArgumentCodegen(llvm::Type *&ElTy, std::vector<int> &Dims) {
   SymbolInfo *S = lookup(Name);
-  if(!S) return LogErrorV(Tok, "scope", "variable " + Name + " has not been declared");
+  if(!S) return LogErrorV(Tok, "undeclared name", "variable " + Name + " has not been declared");
   if(!S->isArr()) return nullptr; //ArgsAST reports the error
   ElTy = S->Ty;
   Dims = S->Dimensions;
@@ -2633,8 +2618,8 @@ class ArgsAST : public ASTnode {
 Value *ArgsAST::codegen() {
   std::vector<Value *> args;
   Function *CalleeFunc = TheModule->getFunction(Callee);
-  if(!CalleeFunc) return LogErrorV(Tok, "scope", "function " + Callee + " has not been declared");
-  if(CalleeFunc->arg_size() != ArgsList.size()) return LogErrorV(Tok, "call", "function " + Callee + " expects " 
+  if(!CalleeFunc) return LogErrorV(Tok, "undeclared name", "function " + Callee + " has not been declared");
+  if(CalleeFunc->arg_size() != ArgsList.size()) return LogErrorV(Tok, "arity", "function " + Callee + " expects " 
   + std::to_string(CalleeFunc->arg_size()) + " argument(s), got " + std::to_string(ArgsList.size()));
   for(int i = 0; i < ArgsList.size(); i++) {
     llvm::Type *ParameterType = CalleeFunc->getArg(i)->getType();
@@ -2646,8 +2631,8 @@ Value *ArgsAST::codegen() {
       argument = ArgsList[i]->arrayAsFunctionArgumentCodegen(argumentElementType, argumentDimensions);
 
       const ParameterInfo &requiredParameters = funcParameters.find(Callee)->second[i];
-      if(!argument) return LogErrorV(Tok, "call", "argument " + std::to_string(i + 1) + " of function " + Callee + " must be an array of type " + arrayTypeString(requiredParameters));
-      if(!matchingParameters(requiredParameters, {argumentElementType, argumentDimensions})) return LogErrorV(Tok, "call", "argument " + std::to_string(i + 1) + " of function " + Callee 
+      if(!argument) return LogErrorV(Tok, "invalid array use", "argument " + std::to_string(i + 1) + " of function " + Callee + " must be an array of type " + arrayTypeString(requiredParameters));
+      if(!matchingParameters(requiredParameters, {argumentElementType, argumentDimensions})) return LogErrorV(Tok, "type", "argument " + std::to_string(i + 1) + " of function " + Callee 
       + " must be an array of type " + arrayTypeString(requiredParameters) + ", got " + arrayTypeString({argumentElementType, argumentDimensions}));
     } else {
       argument = ArgsList[i]->codegen();
@@ -2712,7 +2697,6 @@ int main(int argc, char **argv) {
 
   // Run the parser now.
 
-  /* UNCOMMENT : Task 2 - Parser */
   parser();
 
   // [AI-generated: Claude] build the AST root after a successful parse and
