@@ -1,2 +1,2 @@
 EXIT 2
-1:14 Error: Expected 'int' or 'float' or 'bool' for declaration of the parameter
+1:14 Syntax error: expected 'int', 'float' or 'bool' as parameter type (found '5')

@@ -1,2 +1,2 @@
 EXIT 2
-1:10 Error: Expected IDENTIFIER after type
+1:10 Syntax error: expected parameter name after type 'int' (found ')')

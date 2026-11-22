@@ -1,2 +1,2 @@
 EXIT 2
-2:1 Error: expected ;' in ending extern function declaration statement
+2:1 Syntax error: expected ';' to end extern declaration of f (found 'int')

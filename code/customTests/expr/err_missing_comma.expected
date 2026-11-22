@@ -1,1 +1,1 @@
-EXIT 2: 1:5 Error: expected ')' for function call
+EXIT 2: 1:5 Syntax error: expected ',' or ')' in arguments of function call to f (found '2')

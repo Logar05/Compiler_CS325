@@ -1,3 +1,8 @@
+// [AI-assisted: Claude] Error reporting cleanup: the wording and format of the
+// syntax/semantic error messages (LogError, LogErrorV and their call sites) were
+// tidied up with Claude Code, adding the found token to syntax errors, consistent
+// error kinds (type, scope, array, call) and more context (names, types, argument
+// numbers). The checks themselves are my own; all changes were reviewed and tested by me.
 #include "llvm/ADT/APFloat.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/IR/BasicBlock.h"
@@ -843,13 +848,22 @@ llvm::raw_ostream &operator<<(llvm::raw_ostream &os, const ASTnode &ast) {
 }
 
 /// LogError* - These are little helper function for error handling.
-std::unique_ptr<ASTnode> LogError(TOKEN tok, const char *Str) {
-  fprintf(stderr, "%d:%d Error: %s\n", tok.lineNo, tok.columnNo, Str);
+//token that caused the error, so the message also says what was actually found
+static std::string foundToken(const TOKEN &tok) {
+  if(tok.type == EOF_TOK) return "end of file";
+  return "'" + tok.lexeme + "'";
+}
+
+//syntax errors: line:column Syntax error: message (found 'token')
+//showFound = false when the token itself is not the problem (e.g. '=' after an invalid left side)
+std::unique_ptr<ASTnode> LogError(TOKEN tok, const std::string &Str, bool showFound = true) {
+  if(showFound) fprintf(stderr, "%d:%d Syntax error: %s (found %s)\n", tok.lineNo, tok.columnNo, Str.c_str(), foundToken(tok).c_str());
+  else fprintf(stderr, "%d:%d Syntax error: %s\n", tok.lineNo, tok.columnNo, Str.c_str());
   exit(2);
   return nullptr;
 }
 
-std::unique_ptr<FunctionPrototypeAST> LogErrorP(TOKEN tok, const char *Str) {
+std::unique_ptr<FunctionPrototypeAST> LogErrorP(TOKEN tok, const std::string &Str) {
   LogError(tok, Str);
   exit(2);
   return nullptr;
@@ -862,8 +876,9 @@ std::unique_ptr<ASTnode> LogError(const char *Str) {
 }
 
 //LogError that returns Value *, for semantic errors
+//kinds used: type, scope, array, call
 Value *LogErrorV(TOKEN tok, const char *Str, std::string desc) {
-  fprintf(stderr, "%d:%d Semantic error of type %s: %s\n", tok.lineNo, tok.columnNo, Str, desc.c_str());
+  fprintf(stderr, "%d:%d Semantic error (%s): %s\n", tok.lineNo, tok.columnNo, Str, desc.c_str());
   exit(2);
   return nullptr;
 }
@@ -915,13 +930,13 @@ static bool ParseDim(std::vector<int> &dimensions) {
   while(CurTok.type == LBOX) {
     getNextToken(); //eat [
     if(CurTok.type != INT_LIT) {
-      LogError(CurTok, "expected integer array dimensions!");
+      LogError(CurTok, "expected an integer literal as array dimension");
       return false;
     }
     dimensions.push_back(CurTok.getIntVal());
     getNextToken(); //eat dimension
     if(CurTok.type != RBOX) {
-      LogError(CurTok, "expected ']' after array dimension!");
+      LogError(CurTok, "expected ']' after array dimension");
       return false;
     }
     getNextToken(); //eat ]
@@ -960,7 +975,7 @@ static std::unique_ptr<ASTnode> ParsePrimary() {
       return nullptr; 
     }
     if(CurTok.type != RPAR) {
-      return LogError(CurTok, "Expected ')' after expression");
+      return LogError(CurTok, "expected ')' after expression");
     }
     getNextToken();
     return exprParsed;
@@ -988,7 +1003,7 @@ static std::unique_ptr<ASTnode> ParsePrimary() {
     return boolLiteralParsed;
   }
   else {
-    return LogError(CurTok, "Expected expression, literal or identifier");
+    return LogError(CurTok, "expected expression, literal or identifier");
   }
 }
 
@@ -1006,7 +1021,7 @@ static std::unique_ptr<ASTnode> ParseIdentTail(TOKEN identifierToken) {
   if(CurTok.type == LPAR) {
     getNextToken();
     auto argsParsed = ParseArgs();
-    if(CurTok.type != RPAR) return LogError(CurTok, "expected ')' for function call");
+    if(CurTok.type != RPAR) return LogError(CurTok, "expected ',' or ')' in arguments of function call to " + identifierToken.lexeme);
     getNextToken();
     return std::make_unique<ArgsAST>(identifierToken, identifierToken.getIdentifierStr(), std::move(argsParsed));
   }
@@ -1017,7 +1032,7 @@ static std::unique_ptr<ASTnode> ParseIdentTail(TOKEN identifierToken) {
       getNextToken();
       auto index = ParseExper();
       if(!index) return nullptr;
-      if(CurTok.type != RBOX) return LogError(CurTok, "Expected ']' after index for the array");
+      if(CurTok.type != RBOX) return LogError(CurTok, "expected ']' after index of array " + identifierToken.lexeme);
       getNextToken();
       Indxs.push_back(std::move(index));
     }
@@ -1233,7 +1248,7 @@ static std::vector<std::unique_ptr<ParamAST>> ParseParamListPrime() {
     // expand by param_list_prime ::= ε
     // do nothing
   } else {
-    LogError(CurTok, "expected ',' or ')' in list of parameter declarations");
+    LogError(CurTok, "expected ',' or ')' in parameter list");
   }
 
   return param_list;
@@ -1243,13 +1258,13 @@ static std::vector<std::unique_ptr<ParamAST>> ParseParamListPrime() {
 static std::unique_ptr<ParamAST> ParseParam() {
 
   if(CurTok.type != INT_TOK && CurTok.type != FLOAT_TOK && CurTok.type != BOOL_TOK) {
-    LogError(CurTok, "Expected 'int' or 'float' or 'bool' for declaration of the parameter");
+    LogError(CurTok, "expected 'int', 'float' or 'bool' as parameter type");
     return nullptr;
   }
   std::string Type = CurTok.lexeme;
   getNextToken();
   if(CurTok.type != IDENT) {
-    LogError(CurTok, "Expected IDENTIFIER after type");
+    LogError(CurTok, "expected parameter name after type '" + Type + "'");
     return nullptr;
   }
   std::string Name = CurTok.getIdentifierStr();
@@ -1299,17 +1314,13 @@ static std::vector<std::unique_ptr<ParamAST>> ParseParams() {
     // check that the next token is a )
     getNextToken(); // eat 'void'
     if (CurTok.type != RPAR) {
-      LogError(CurTok, "expected ')', after 'void' in \
-       end of function declaration");
+      LogError(CurTok, "expected ')' after 'void', a void parameter list cannot have other parameters");
     }
   } else if (CurTok.type == RPAR) { // FOLLOW(params)
     // expand by params ::= ε
     // do nothing
   } else {
-    LogError(
-        CurTok,
-        "expected 'int', 'bool' or 'float' in function declaration or ') in \
-       end of function declaration");
+    LogError(CurTok, "expected parameter type 'int', 'float', 'bool', 'void' or ')' in parameter list");
   }
 
   return param_list;
@@ -1341,7 +1352,7 @@ static std::unique_ptr<ASTnode> ParseExper() {
   if(!L) return nullptr;
   if(CurTok.type != ASSIGN) return L;
   if(!L->isValueLeft()) {
-    return LogError(CurTok, "left side of assignment is not an addressable memory location");
+    return LogError(CurTok, "left side of assignment must be a variable or an array element", false);
   }
   TOKEN asnmTok = CurTok;
   getNextToken();
@@ -1383,8 +1394,7 @@ static std::unique_ptr<ASTnode> ParseElseStmt() {
     getNextToken(); // eat "else"
 
     if (!(CurTok.type == LBRA)) {
-      return LogError(
-          CurTok, "expected { to start else block of if-then-else statment");
+      return LogError(CurTok, "expected '{' to start else block of if statement");
     }
     auto Else = ParseBlock();
     if (!Else)
@@ -1394,10 +1404,10 @@ static std::unique_ptr<ASTnode> ParseElseStmt() {
     // expand by else_stmt  ::= ε
     // return an empty statement
     return nullptr;
+  } else if (isVarType(CurTok.type)) {
+    LogError(CurTok, "local variable declarations must come before all statements in a block");
   } else
-    LogError(CurTok, "expected one of \
-    '!', '-', '(' , IDENT , INT_LIT, BOOL_LIT, FLOAT_LIT, ';', \
-    '{', 'while', 'if', 'return', '}' ");
+    LogError(CurTok, "expected 'else', a statement or '}' after if block");
 
   return nullptr;
 }
@@ -1413,11 +1423,11 @@ static std::unique_ptr<ASTnode> ParseIfStmt() {
     if (!Cond)
       return nullptr;
     if (CurTok.type != RPAR)
-      return LogError(CurTok, "expected )");
+      return LogError(CurTok, "expected ')' after if condition");
     getNextToken(); // eat )
 
     if (!(CurTok.type == LBRA)) {
-      return LogError(CurTok, "expected { to start then block of if statment");
+      return LogError(CurTok, "expected '{' to start then block of if statement");
     }
 
     auto Then = ParseBlock();
@@ -1429,7 +1439,7 @@ static std::unique_ptr<ASTnode> ParseIfStmt() {
                                        std::move(Else));
 
   } else
-    return LogError(CurTok, "expected (");
+    return LogError(CurTok, "expected '(' after 'if'");
 
   return nullptr;
 }
@@ -1452,9 +1462,9 @@ static std::unique_ptr<ASTnode> ParseReturnStmt() {
       getNextToken(); // eat the ;
       return std::make_unique<ReturnAST>(ReturnToken, std::move(val));
     } else
-      return LogError(CurTok, "expected ';'");
+      return LogError(CurTok, "expected ';' after return value");
   } else
-    return LogError(CurTok, "expected ';' or expression");
+    return LogError(CurTok, "expected expression or ';' after 'return'");
 
   return nullptr;
 }
@@ -1470,7 +1480,7 @@ static std::unique_ptr<ASTnode> ParseWhileStmt() {
     if (!Cond)
       return nullptr;
     if (CurTok.type != RPAR)
-      return LogError(CurTok, "expected )");
+      return LogError(CurTok, "expected ')' after while condition");
     getNextToken(); // eat )
 
     auto Body = ParseStmt();
@@ -1479,7 +1489,7 @@ static std::unique_ptr<ASTnode> ParseWhileStmt() {
 
     return std::make_unique<WhileExprAST>(whileTok, std::move(Cond), std::move(Body));
   } else
-    return LogError(CurTok, "expected (");
+    return LogError(CurTok, "expected '(' after 'while'");
 }
 
 // stmt ::= expr_stmt
@@ -1524,7 +1534,7 @@ static std::unique_ptr<ASTnode> ParseStmt() {
   //  do nothing
   //}
   else { // syntax error
-    return LogError(CurTok, "expected statement\n");
+    return LogError(CurTok, "expected statement");
   }
   return nullptr;
 }
@@ -1553,7 +1563,8 @@ static std::vector<std::unique_ptr<ASTnode>> ParseStmtListPrime() {
     // expand by stmt_list_prime ::= ε
     // do nothing
   }
-  else LogError(CurTok, "Expected statement list");
+  else if (isVarType(CurTok.type)) LogError(CurTok, "local variable declarations must come before all statements in a block");
+  else LogError(CurTok, "expected statement or '}'");
   return stmt_list; // note stmt_list can be empty as we can have empty blocks,
                     // etc.
 }
@@ -1577,10 +1588,8 @@ static std::vector<std::unique_ptr<VarDeclAST>> ParseLocalDeclsPrime() {
     // expand by local_decls_prime ::=  ε
     // do nothing;
   } else {
-    LogError(
-        CurTok,
-        "expected '-', '!', ('' , IDENT , INT_LIT , FLOAT_LIT, \
-      BOOL_LIT, ';', '{', 'if', 'while', 'return' after local variable declaration\n");
+    if (CurTok.type == VOID_TOK) LogError(CurTok, "local variables cannot be of type 'void'", false);
+    LogError(CurTok, "expected local variable declaration, statement or '}'");
   }
 
   return local_decls_prime;
@@ -1612,14 +1621,14 @@ static std::unique_ptr<VarDeclAST> ParseLocalDecl() {
 
 
       if (CurTok.type != SC) {
-        LogError(CurTok, "Expected ';' to end local variable declaration");
+        LogError(CurTok, "expected ';' to end local variable declaration");
         return nullptr;
       }
       getNextToken(); // eat ';'
       local_decl = std::make_unique<VarDeclAST>(std::move(ident), Type, std::move(dimensionsArray));
       // fprintf(stderr, "Parsed a local variable declaration\n");
     } else {
-      LogError(CurTok, "expected identifier' in local variable declaration");
+      LogError(CurTok, "expected variable name after type '" + PrevTok.lexeme + "' in local variable declaration");
       return nullptr;
     }
   }
@@ -1644,10 +1653,8 @@ static std::vector<std::unique_ptr<VarDeclAST>> ParseLocalDecls() {
   } else if (isFollowStmt(CurTok.type)) { // FOLLOW(local_decls)
                                      // do nothing
   } else {
-    LogError(
-        CurTok,
-        "expected '-', '!', '(' , IDENT , INT_LIT , FLOAT_LIT, \
-        BOOL_LIT, ';', '{', 'if', 'while', 'return'");
+    if (CurTok.type == VOID_TOK) LogError(CurTok, "local variables cannot be of type 'void'", false);
+    LogError(CurTok, "expected local variable declaration, statement or '}'");
   }
 
   return local_decls;
@@ -1668,7 +1675,7 @@ static std::unique_ptr<ASTnode> ParseBlock() {
   if (CurTok.type == RBRA)
     getNextToken(); // eat '}'
   else {            // syntax error
-    LogError(CurTok, "expected '}' , close body of block");
+    LogError(CurTok, "expected '}' to close block");
     return nullptr;
   }
 
@@ -1702,7 +1709,7 @@ static std::unique_ptr<ASTnode> ParseDecl() {
             return nullptr;
           }
           if(CurTok.type != SC) {
-            LogError(CurTok, "expected ';' after global variable / array declaration");
+            LogError(CurTok, "expected ';' to end global variable declaration");
             return nullptr;
           }
 
@@ -1713,8 +1720,7 @@ static std::unique_ptr<ASTnode> ParseDecl() {
           return std::make_unique<GlobVarDeclAST>(std::move(ident),
                                                   PrevTok.lexeme, std::move(dimensionsArray));
         else
-          return LogError(PrevTok,
-                          "Cannot have variable declaration with type 'void'");
+          return LogError(PrevTok, "variable " + IdName + " cannot be of type 'void'", false);
       } else if (CurTok.type ==
                  LPAR) { // found '(' then this is a function declaration.
         getNextToken();  // eat (
@@ -1725,12 +1731,13 @@ static std::unique_ptr<ASTnode> ParseDecl() {
         // fprintf(stderr, "Parsed parameter list for function\n");
 
         if (CurTok.type != RPAR) // syntax error
-          return LogError(CurTok, "expected ')' in function declaration");
+          return LogError(CurTok, "expected ')' after parameter list of function " + IdName);
 
         getNextToken();          // eat )
+        if (CurTok.type == SC) // syntax error
+          return LogError(CurTok, "expected '{' to start body of function " + IdName + ", declarations without a body are only allowed with 'extern'");
         if (CurTok.type != LBRA) // syntax error
-          return LogError(
-              CurTok, "expected '{' in function declaration, function body");
+          return LogError(CurTok, "expected '{' to start body of function " + IdName);
 
         auto B = ParseBlock(); // parse the function body
         if (!B)
@@ -1749,13 +1756,13 @@ static std::unique_ptr<ASTnode> ParseDecl() {
         return std::make_unique<FunctionDeclAST>(std::move(Proto),
                                                  std::move(B));
       } else
-        return LogError(CurTok, "expected ';' or ('");
+        return LogError(CurTok, "expected ';', '[' or '(' after " + IdName + " in declaration");
     } else
-      return LogError(CurTok, "expected an identifier");
+      return LogError(CurTok, "expected variable or function name after type '" + PrevTok.lexeme + "'");
 
   } else
     LogError(CurTok,
-             "expected 'void', 'int' or 'float' or EOF token"); // syntax error
+             "expected 'void', 'int', 'float' or 'bool' to start a declaration"); // syntax error
 
   return nullptr;
 }
@@ -1774,8 +1781,10 @@ static void ParseDeclListPrime() {
   } else if (CurTok.type == EOF_TOK) { // FOLLOW(decl_list_prime)
     // expand by decl_list_prime ::= ε
     // do nothing
+  } else if (CurTok.type == EXTERN) { // syntax error
+    LogError(CurTok, "extern declarations must come before all other declarations");
   } else { // syntax error
-    LogError(CurTok, "expected 'void', 'int', 'bool' or 'float' or EOF token");
+    LogError(CurTok, "expected function or global variable declaration starting with 'void', 'int', 'float' or 'bool'");
   }
 }
 
@@ -1819,8 +1828,7 @@ static std::unique_ptr<FunctionPrototypeAST> ParseExtern() {
 
 
           if (CurTok.type != RPAR) // syntax error
-            return LogErrorP(
-                CurTok, "expected ')' in closing extern function declaration");
+            return LogErrorP(CurTok, "expected ')' after parameter list of extern function " + IdName);
 
           getNextToken(); // eat )
 
@@ -1830,17 +1838,13 @@ static std::unique_ptr<FunctionPrototypeAST> ParseExtern() {
                 IdName, PrevTok.lexeme, std::move(P));
             return Proto;
           } else
-            return LogErrorP(
-                CurTok,
-                "expected ;' in ending extern function declaration statement");
+            return LogErrorP(CurTok, "expected ';' to end extern declaration of " + IdName);
         } else
-          return LogErrorP(CurTok,
-                           "expected (' in extern function declaration");
-      } else LogError(CurTok, "expected identifier for extern");
+          return LogErrorP(CurTok, "expected '(' after extern function name " + IdName);
+      } else LogError(CurTok, "expected function name after type '" + PrevTok.lexeme + "' in extern declaration");
 
     } else
-      LogErrorP(CurTok, "expected 'void', 'int', 'bool' or 'float' in extern function "
-                        "declaration\n"); // syntax error
+      LogErrorP(CurTok, "expected return type 'void', 'int', 'float' or 'bool' after 'extern'"); // syntax error
   }
 
   return nullptr;
@@ -1863,7 +1867,7 @@ static void ParseExternListPrime() {
     // expand by decl_list_prime ::= ε
     // do nothing
   } else { // syntax error
-    LogError(CurTok, "expected 'extern' or 'void',  'int' ,  'float',  'bool'");
+    LogError(CurTok, "expected 'extern' or a declaration starting with 'void', 'int', 'float' or 'bool'");
   }
 }
 
@@ -1882,10 +1886,10 @@ static void ParseExternList() {
 // program ::= extern_list decl_list
 static void parser() {
   if (CurTok.type == EOF_TOK)
-    LogError(CurTok, "Expected a variable or function declaration"); //According to the grammar, an empty file cannot be accepted
+    LogError(CurTok, "program is empty, expected at least one function or global variable declaration"); //According to the grammar, an empty file cannot be accepted
   ParseExternList();
   if (CurTok.type == EOF_TOK)
-    LogError(CurTok, "Expected a variable or function declaration");
+    LogError(CurTok, "expected at least one function or global variable declaration after the extern declarations");
   ParseDeclList();
   if (CurTok.type == EOF_TOK)
     return;
@@ -1947,6 +1951,15 @@ static bool matchingParameters(const ParameterInfo &first, const ParameterInfo &
   return false;
 }
 
+static std::string getTypeName(Type *T);
+
+//array type as written in MiniC, for error messages, e.g. int[10][10]
+static std::string arrayTypeString(const ParameterInfo &info) {
+  std::string result = getTypeName(info.ElTy);
+  for(int i = 0; i < info.Dimensions.size(); i++) result += "[" + std::to_string(info.Dimensions[i]) + "]";
+  return result;
+}
+
 //Symbol table stack, using a vector to implement layered scopes structure
 //Scopes.back() is current scope, Scopes[0] are global variables
 static std::vector<std::map<std::string, SymbolInfo>> Scopes;
@@ -1997,19 +2010,21 @@ static int typeRank(Type *T) {
 
 static std::string getTypeName(Type *T) {
   if(T->isIntegerTy(1)) return "bool";
-  if(T->isIntegerTy(32)) return "integer";
+  if(T->isIntegerTy(32)) return "int";
   if(T->isFloatingPointTy()) return "float";
+  if(T->isVoidTy()) return "void";
   return "invalid type";
 }
 
 //convertTo - convert a value to the target type in cance of widening. For coercive narrowing or an invalid type logs error, hence we pass TOKEN for location
-static Value *convertTo(Value *V, Type *TargetType, TOKEN tok) {
+//context describes where the conversion happens, for the error message, e.g. "in assignment"
+static Value *convertTo(Value *V, Type *TargetType, TOKEN tok, const std::string &context = "in expression") {
   Type *originalType = V->getType();
   if(originalType == TargetType) return V;
-  if(typeRank(TargetType) < 0) return LogErrorV(tok, "type", "cannot convert to void");
-  if(typeRank(originalType) < 0) return LogErrorV(tok,"type", "void value used in expression");
+  if(typeRank(TargetType) < 0) return LogErrorV(tok, "type", "cannot convert " + getTypeName(originalType) + " to " + getTypeName(TargetType) + " " + context);
+  if(typeRank(originalType) < 0) return LogErrorV(tok,"type", "void value used " + context);
   if(typeRank(originalType) > typeRank(TargetType)) 
-    return LogErrorV(tok, "type", "Type narrowing from " + getTypeName(originalType) + " to " + getTypeName(TargetType));
+    return LogErrorV(tok, "type", "narrowing conversion from " + getTypeName(originalType) + " to " + getTypeName(TargetType) + " is not allowed " + context);
   if(typeRank(originalType) == 0 && typeRank(TargetType) == 1) {
     return Builder.CreateZExt(V, TargetType, "boolToInteger");
   }
@@ -2019,7 +2034,7 @@ static Value *convertTo(Value *V, Type *TargetType, TOKEN tok) {
   if(typeRank(originalType) == 1 && typeRank(TargetType) == 2) {
     return Builder.CreateSIToFP(V, TargetType, "integerToFloat");
   }
-  return LogErrorV(tok, "type", "Invalid type conversion");
+  return LogErrorV(tok, "type", "cannot convert " + getTypeName(originalType) + " to " + getTypeName(TargetType) + " " + context);
 }
 
 //toBool - used to convert numerical values to boolean values
@@ -2031,7 +2046,7 @@ static Value *toBool(Value *V, TOKEN tok) {
   if(V->getType()->isFloatingPointTy()) {
     return Builder.CreateFCmpUNE(V, ConstantFP::get(V->getType(), 0.0), "toBool"); //V != 0.0, unordered not equal
   }
-  return LogErrorV(tok, "type", "invalid type, expected bool / int / float");
+  return LogErrorV(tok, "type", "expected a bool, int or float value for '" + tok.lexeme + "', got " + getTypeName(V->getType()));
 }
 
 //isFunctionBody flag for FunctionDeclAST and BlockAST
@@ -2081,14 +2096,14 @@ Function *FunctionPrototypeAST::codegen() {
   Function *taken = TheModule->getFunction(Name); //getFunction searches the module for a function with this name, nullptr if none found
   if(taken) {
     if(taken->getFunctionType() != FunType) { //no polymorphism in miniC
-      LogErrorV(Tok, "type", "Conflicting function declaration of the function " + Name);
+      LogErrorV(Tok, "type", "conflicting declaration of function " + Name + ", return type or parameter types differ from the earlier declaration");
       return nullptr; //cant return LogErrorV, Function * != Value *
     }
     const std::vector<ParameterInfo> &takenParams = funcParameters[Name];
     for(int i = 0; i < takenParams.size(); i++) {
       //both vectors same lenght, as both functions are of the same FunctionType
       if(!matchingParameters(paramInfo[i], takenParams[i])) {
-        LogErrorV(Params[i]->getToken(), "type", "conflicting declaration in " + Name + ", parameter " + Params[i]->getName());
+        LogErrorV(Params[i]->getToken(), "type", "conflicting declaration of function " + Name + ", array parameter " + Params[i]->getName() + " has a different type or dimensions than in the earlier declaration");
         return nullptr;
       }
     }
@@ -2147,17 +2162,17 @@ Value *ReturnAST::codegen() {
   Function *CurrentFunction = Builder.GetInsertBlock()->getParent(); //gets the current function in which the builder is
   Type *ReturnType = CurrentFunction->getReturnType();
   if(Val == nullptr) {
-    if(!ReturnType->isVoidTy()) return LogErrorV(Tok, "type", "Non void function without return value");
+    if(!ReturnType->isVoidTy()) return LogErrorV(Tok, "type", "function " + CurrentFunction->getName().str() + " must return a value of type " + getTypeName(ReturnType));
     Builder.CreateRetVoid();
     //Syntactically valid after return code that mustn't be ignored
     BasicBlock *postReturnCode = BasicBlock::Create(TheContext, "postReturnCode", CurrentFunction);
     Builder.SetInsertPoint(postReturnCode);
     return nullptr;
   }
-  if(ReturnType->isVoidTy()) return LogErrorV(Tok, "type", "void function with return value");
+  if(ReturnType->isVoidTy()) return LogErrorV(Tok, "type", "void function " + CurrentFunction->getName().str() + " cannot return a value");
   Value *V = Val->codegen();
   if(V == nullptr) return nullptr;
-  V = convertTo(V, ReturnType, Tok);
+  V = convertTo(V, ReturnType, Tok, "in return statement of function " + CurrentFunction->getName().str());
   Builder.CreateRet(V);
   //Syntactically valid after return code that mustn't be ignored
   BasicBlock *postReturnCode = BasicBlock::Create(TheContext, "postReturnCode", CurrentFunction);
@@ -2175,7 +2190,7 @@ Value *FunctionDeclAST::codegen() {
   Function *Func = Proto->codegen();
   if(!Func) return nullptr;
   //Check if the function body has already been defined
-  if(!Func->empty()) return LogErrorV(Proto->getToken(), "scope", "Function of the name " + Proto->getName() + " already defined");
+  if(!Func->empty()) return LogErrorV(Proto->getToken(), "scope", "function " + Proto->getName() + " is already defined");
   BasicBlock *entryBlock = BasicBlock::Create(TheContext, "entry", Func);
   Builder.SetInsertPoint(entryBlock);
   enterScope();
@@ -2188,11 +2203,11 @@ Value *FunctionDeclAST::codegen() {
     const std::vector<int> &dimensions = Proto->getParams()[index]->getDimensions();
     if(!dimensions.empty()) {
       llvm::Type *ElTy = getLLVMType(Proto->getParams()[index]->getType());
-      if(!declare(parameterName, {loc, ElTy, dimensions, true})) return LogErrorV(Proto->getParams()[index]->getToken(), "scope", "parameter name duplicated: " + parameterName);
+      if(!declare(parameterName, {loc, ElTy, dimensions, true})) return LogErrorV(Proto->getParams()[index]->getToken(), "scope", "parameter " + parameterName + " is declared more than once in function " + Proto->getName());
     } else {
         if(!declare(parameterName, {loc, a.getType()})) {
         //parameterName from Prototype, not Argument.getName(), if the function has already been declared, it still holds old variable names
-        return LogErrorV(Proto->getParams()[index]->getToken(), "scope", "parameter name duplicated: " + parameterName);
+        return LogErrorV(Proto->getParams()[index]->getToken(), "scope", "parameter " + parameterName + " is declared more than once in function " + Proto->getName());
       }
     }
     
@@ -2211,7 +2226,7 @@ Value *FunctionDeclAST::codegen() {
   }
   exitScope();
   if(verifyFunction(*Func, &errs())) {
-    fprintf(stderr, "internal error: invalid IR generated for function with name %s\n", Proto->getName().c_str());
+    fprintf(stderr, "Internal error: invalid IR generated for function %s\n", Proto->getName().c_str());
     exit(1);
   }
   return Func;
@@ -2250,12 +2265,12 @@ static llvm::Type *arrayTypeHelper(llvm::Type *Type, const std::vector<int> &dim
 
 static void isValidArray(TOKEN tok, const std::string &name, llvm::Type *ElTy, const std::vector<int> &Dimensions) {
   if(Dimensions.empty()) return;
-  if(!(ElTy->isFloatTy() || ElTy->isFloatingPointTy() || ElTy->isIntegerTy(32))) LogErrorV(tok, "type", "Only valid types of arrays are int and float. Array " + name + " is of neither type");
+  if(!(ElTy->isFloatTy() || ElTy->isFloatingPointTy() || ElTy->isIntegerTy(32))) LogErrorV(tok, "array", "array " + name + " is of type " + getTypeName(ElTy) + ", only int and float arrays are allowed");
   if(Dimensions.size() > 3) {
-    LogErrorV(tok, "array dimensions", "Arrays can only be at most 3 dimensional. Array " + name + " has a wrong amount of dimensions");
+    LogErrorV(tok, "array", "array " + name + " has " + std::to_string(Dimensions.size()) + " dimensions, at most 3 are allowed");
   }
   for(int i = 0; i < Dimensions.size(); i++) {
-    if(Dimensions[i] <= 0) LogErrorV(tok, "array dimension", "Arrays must have positive dimensions");
+    if(Dimensions[i] <= 0) LogErrorV(tok, "array", "array " + name + " has dimension of size " + std::to_string(Dimensions[i]) + ", dimensions must be positive");
   }
 }
 
@@ -2273,7 +2288,7 @@ Value *VarDeclAST::codegen() {
   llvm::Type *typeToAllocate = arrayTypeHelper(VariableType, ArrayDimensions); //remains the same for primitive, array type from helper functions for correct Allocation
   AllocaInst *memSlot = CreateEntryBlockAlloca(CurFunc, getName(), typeToAllocate);
   if(!declare(Var->getName(), {memSlot, VariableType, ArrayDimensions})) {
-    return LogErrorV(Var->getToken(), "scope", "variable of name " + Var->getName() + " has already been declared in this scope");
+    return LogErrorV(Var->getToken(), "scope", "variable " + Var->getName() + " is already declared in this scope");
   }
   //initial value to avoid indeterminant values
   Builder.CreateStore(Constant::getNullValue(typeToAllocate), memSlot);
@@ -2292,8 +2307,8 @@ protected:
 
 Value *VariableASTnode::codegenAddress(llvm::Type *&ElTy) {
   SymbolInfo *S = lookup(Name);
-  if(!S) return LogErrorV(Tok, "undeclared", "Variable of the name " + Name + " has not been declared");
-  if(S->isArr()) return LogErrorV(Tok, "invalid array use", "array must be used with indexes");
+  if(!S) return LogErrorV(Tok, "scope", "variable " + Name + " has not been declared");
+  if(S->isArr()) return LogErrorV(Tok, "array", "array " + Name + " cannot be used as a value without indices");
   ElTy = S->Ty;
   return S->Storage;
 }
@@ -2319,7 +2334,7 @@ Value *AssignmentExprAST::codegen() {
   if(!address) return nullptr;
   Value *R = right->codegen();
   if(!R) return nullptr;
-  R = convertTo(R, ElTy, ID);
+  R = convertTo(R, ElTy, ID, "in assignment");
   if(!R) return nullptr;
   Builder.CreateStore(R, address);
   return R;
@@ -2356,7 +2371,7 @@ static Value *arithmeticCodegen(TOKEN Op, Value *LeftNode, Value *RightNode) {
       if(expandToFloat) return Builder.CreateFDiv(LeftNode, RightNode, "divTemporaryFloat");
       return Builder.CreateSDiv(LeftNode, RightNode, "divTemporaryInt");
     case MOD:
-      if(expandToFloat) return LogErrorV(Op, "type", "operation % (mod) only possible on operands of type integer");
+      if(expandToFloat) return LogErrorV(Op, "type", "operator '%' is only allowed on int operands, got float");
       return Builder.CreateSRem(LeftNode, RightNode, "moduloTemporaryInt");
   }
   return nullptr;
@@ -2461,7 +2476,7 @@ Value *UnaryExprAST::codegen() {
     operandVal = toBool(operandVal, Op);
     return Builder.CreateNot(operandVal, "logicalNegationTemp");
   }
-  return LogErrorV(Op, "type", "negation used on a wrong value type");
+  return LogErrorV(Op, "type", "operator '-' cannot be applied to a value of type " + getTypeName(operandVal->getType()));
 }
 
 /*
@@ -2534,7 +2549,7 @@ Value *GlobVarDeclAST::codegen() {
   GlobalVariable *GlobVar = new GlobalVariable(*TheModule, typeToAllocate, false, GlobalValue::ExternalLinkage, Constant::getNullValue(typeToAllocate), getName());
 
   if(!declare(getName(), {GlobVar, GlobVarType, ArrayDimensions})) {
-    return LogErrorV(Var->getToken(), "scope", "global variable of the name " + getName() + " has already been defined in the global scope");
+    return LogErrorV(Var->getToken(), "scope", "global variable " + getName() + " is already defined");
   }
   //ProgramAST only has Scope[0] open, in which declare writes
   return GlobVar;
@@ -2552,7 +2567,7 @@ Value *AddressOfElement(SymbolInfo *S, std::vector<Value *> &Indices, TOKEN tok,
   std::vector<Value *> convertedIndices;
   convertedIndices.push_back(ConstantInt::get(Type::getInt32Ty(TheContext), 0));
   for(int i = 0; i < Indices.size(); i++) {
-    auto indexToAdd = convertTo(Indices[i], Type::getInt32Ty(TheContext), tok);
+    auto indexToAdd = convertTo(Indices[i], Type::getInt32Ty(TheContext), tok, "in index of array " + name);
     convertedIndices.push_back(indexToAdd);
   }
   llvm::Type *typeGep = arrayTypeHelper(S->Ty, S->Dimensions);
@@ -2571,9 +2586,9 @@ class AccessArrElementAST : public ASTnode {
 //caller needs type and address returned -> returns Value *address, and writes the type into the passed arg
 Value *AccessArrElementAST::codegenAddress(llvm::Type *&ElTy) {
   SymbolInfo *S = lookup(Name);
-  if(!S) return LogErrorV(Tok, "undeclared", "variable of the name " + Name + " has not been declared");
-  if(!S->isArr()) return LogErrorV(Tok, "invalid array use", Name + " cannot be indexed");
-  if(Indicies.size() != S->Dimensions.size()) return LogErrorV(Tok, "array dimension", "the amount of passed indices does not match the dimensions of " + Name + " array");
+  if(!S) return LogErrorV(Tok, "scope", "variable " + Name + " has not been declared");
+  if(!S->isArr()) return LogErrorV(Tok, "array", Name + " is not an array and cannot be indexed");
+  if(Indicies.size() != S->Dimensions.size()) return LogErrorV(Tok, "array", "array " + Name + " has " + std::to_string(S->Dimensions.size()) + " dimension(s), got " + std::to_string(Indicies.size()) + " index(es)");
   std::vector<Value *> passedIndices;
   for(int i = 0; i < Indicies.size(); i++) {
     Value *value = Indicies[i]->codegen();
@@ -2601,10 +2616,8 @@ protected:
 */
 Value *VariableASTnode::arrayAsFunctionArgumentCodegen(llvm::Type *&ElTy, std::vector<int> &Dims) {
   SymbolInfo *S = lookup(Name);
-  if(!S) return LogErrorV(Tok, "undeclared", "array with the name of " + Name + " has not been declared");
-  if(!S->isArr()) {
-    return LogErrorV(Tok, "type", "the function expected array input, but " + Name + " is not an array");
-  }
+  if(!S) return LogErrorV(Tok, "scope", "variable " + Name + " has not been declared");
+  if(!S->isArr()) return nullptr; //ArgsAST reports the error
   ElTy = S->Ty;
   Dims = S->Dimensions;
   return getBaseArrayAddress(S, Name);
@@ -2620,9 +2633,9 @@ class ArgsAST : public ASTnode {
 Value *ArgsAST::codegen() {
   std::vector<Value *> args;
   Function *CalleeFunc = TheModule->getFunction(Callee);
-  if(!CalleeFunc) return LogErrorV(Tok, "undeclared", "Function of the name " + Callee + " has not been declared");
-  if(CalleeFunc->arg_size() != ArgsList.size()) return LogErrorV(Tok, "arity", "Argument count not matching the function of the name " 
-  + Callee + " which expects " + std::to_string(CalleeFunc->arg_size()) + " and got passed " + std::to_string(ArgsList.size()));
+  if(!CalleeFunc) return LogErrorV(Tok, "scope", "function " + Callee + " has not been declared");
+  if(CalleeFunc->arg_size() != ArgsList.size()) return LogErrorV(Tok, "call", "function " + Callee + " expects " 
+  + std::to_string(CalleeFunc->arg_size()) + " argument(s), got " + std::to_string(ArgsList.size()));
   for(int i = 0; i < ArgsList.size(); i++) {
     llvm::Type *ParameterType = CalleeFunc->getArg(i)->getType();
     Value *argument;
@@ -2632,13 +2645,14 @@ Value *ArgsAST::codegen() {
 
       argument = ArgsList[i]->arrayAsFunctionArgumentCodegen(argumentElementType, argumentDimensions);
 
-      if(!argument) return LogErrorV(Tok, "type", "argument at 0 indexed position " + std::to_string(i) + " must be an array");
       const ParameterInfo &requiredParameters = funcParameters.find(Callee)->second[i];
-      if(!matchingParameters(requiredParameters, {argumentElementType, argumentDimensions})) return LogErrorV(Tok, "type", "argument at index " + std::to_string(i) + " of " + Callee + " is of a wrong array type");
+      if(!argument) return LogErrorV(Tok, "call", "argument " + std::to_string(i + 1) + " of function " + Callee + " must be an array of type " + arrayTypeString(requiredParameters));
+      if(!matchingParameters(requiredParameters, {argumentElementType, argumentDimensions})) return LogErrorV(Tok, "call", "argument " + std::to_string(i + 1) + " of function " + Callee 
+      + " must be an array of type " + arrayTypeString(requiredParameters) + ", got " + arrayTypeString({argumentElementType, argumentDimensions}));
     } else {
       argument = ArgsList[i]->codegen();
       if(!argument) return nullptr;
-      argument = convertTo(argument, ParameterType, Tok);
+      argument = convertTo(argument, ParameterType, Tok, "in argument " + std::to_string(i + 1) + " of function " + Callee);
     }
     args.push_back(argument);
 
@@ -2670,10 +2684,12 @@ Value *ArgsAST::codegen() {
 int main(int argc, char **argv) {
   if (argc == 2) {
     pFile = fopen(argv[1], "r");
-    if (pFile == NULL)
-      perror("Error opening file");
+    if (pFile == NULL) {
+      fprintf(stderr, "Error: could not open file %s\n", argv[1]);
+      return 1;
+    }
   } else {
-    std::cout << "Usage: ./code InputFile\n";
+    fprintf(stderr, "Usage: ./mccomp InputFile\n");
     return 1;
   }
 
@@ -2715,7 +2731,7 @@ int main(int argc, char **argv) {
   raw_fd_ostream dest(Filename, EC, sys::fs::OF_None);
 
   if (EC) {
-    errs() << "Could not open file: " << EC.message();
+    errs() << "Error: could not open output.ll: " << EC.message() << "\n";
     return 1;
   }
   TheModule->print(errs(), nullptr); // print IR to terminal

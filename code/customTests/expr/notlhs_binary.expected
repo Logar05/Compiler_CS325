@@ -1,1 +1,1 @@
-EXIT 2: 1:7 Error: left side of assignment is not an addressable memory location
+EXIT 2: 1:7 Syntax error: left side of assignment must be a variable or an array element

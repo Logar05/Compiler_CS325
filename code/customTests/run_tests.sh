@@ -49,7 +49,7 @@ run_programs() {
     got=$(sed -nE 's/^ *(Function Prototype: .*|Parameter: .*)$/\1/p' "$TMP/out")
     [ -n "$got" ] && got="$got"$'\n'
     got="${got}EXIT $rc"
-    [ $rc -ne 0 ] && got="$got"$'\n'"$(grep Error "$TMP/err" | tail -1)"
+    [ $rc -ne 0 ] && got="$got"$'\n'"$(grep -i error "$TMP/err" | tail -1)"
     if [ "$got" == "$(cat "$DIR/programs/$n.expected")" ]; then pass=$((pass+1))
     else fail=$((fail+1)); printf '  FAIL %s\n%s\n' "$n" "$got"; fi
   done
@@ -63,12 +63,12 @@ run_stmts() {
     run_mccomp "$f"; rc=$?
     got="EXIT $rc"
     if [ $rc -ne 0 ]; then
-      loc=$(grep -oE '^[0-9]+:[0-9]+ Error' "$TMP/err" | tail -1 | cut -d' ' -f1)
+      loc=$(grep -oE '^[0-9]+:[0-9]+ ' "$TMP/err" | tail -1 | tr -d ' ')
       got="$got @$loc"
     fi
     exp=$(cat "$DIR/stmts/$n.expected")
     if [ "$got" == "$exp" ]; then pass=$((pass+1))
-    else fail=$((fail+1)); printf '  FAIL %-22s expected: %-14s got: %-14s %s\n' "$n" "$exp" "$got" "$(grep Error "$TMP/err" | tail -1)"; fi
+    else fail=$((fail+1)); printf '  FAIL %-22s expected: %-14s got: %-14s %s\n' "$n" "$exp" "$got" "$(grep -i error "$TMP/err" | tail -1)"; fi
   done
   report stmts $pass $fail
 }
